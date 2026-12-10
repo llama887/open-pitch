@@ -4,7 +4,7 @@ dist
 shots
 .env
 
-data/
+/data/
 .env*
 tmp-*
 __pycache__/
