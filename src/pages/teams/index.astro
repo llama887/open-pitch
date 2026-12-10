@@ -1,0 +1,52 @@
+---
+import Base from "../../layouts/Base.astro";
+import { Crest } from "../../components/Crest";
+import league from "../../data/league.json";
+import type { LeagueData } from "../../league/types";
+import { PF_MODE, boardHref, boardId, href, teamHref } from "../../lib/site";
+
+const data = league as unknown as LeagueData;
+const board = data.boards[boardId("pufferfootball", PF_MODE)];
+---
+<Base title="Teams" active="leaderboard" description="Every team on the PufferFootball 11v11 ladder, with its rating, interval and record.">
+  <section class="border-b border-line">
+    <div class="container-x py-12">
+      <nav class="flex items-center gap-2 text-xs text-subtle" aria-label="Breadcrumb">
+        <a href={href("/leaderboard/")} class="hover:text-fg">Leaderboard</a><span aria-hidden="true">/</span><span class="text-muted">Teams</span>
+      </nav>
+      <h1 class="h-display mt-4 text-5xl sm:text-6xl">Teams</h1>
+      <p class="mt-4 max-w-2xl text-muted">Every team on the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={boardHref("pufferfootball", PF_MODE)}>PufferFootball 11v11 ladder</a>, by rating. Nine house bots for now: scripted controllers that use only what the observation contains. Submitted teams will appear here once intake opens.</p>
+    </div>
+  </section>
+  <section class="container-x pt-10">
+    <div class="card overflow-x-auto">
+      <table class="table-pitch min-w-[520px]">
+        <caption class="sr-only">PufferFootball 11v11 ratings for every team</caption>
+        <thead>
+          <tr>
+            <th class="!pl-4">Team</th>
+            <th class="text-right">Rank</th>
+            <th class="text-right">Rating</th>
+            <th class="text-right">95% interval</th>
+            <th class="text-right !pr-4">W-D-L</th>
+          </tr>
+        </thead>
+        <tbody>
+          {board.standings.map((s) => (
+            <tr class="relative hover:bg-surface-2">
+              <td class="!pl-4">
+                <a href={teamHref(s.id)} class="flex items-center gap-2.5 font-semibold after:absolute after:inset-0 after:content-['']">
+                  <Crest id={s.id} size={26} />{s.name}
+                </a>
+              </td>
+              <td class="text-right font-mono tabular text-muted" title="Rank range (95%)">{s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}</td>
+              <td class="text-right font-mono font-semibold tabular">{s.elo}</td>
+              <td class="text-right font-mono text-xs tabular text-subtle">{s.lo}–{s.hi}</td>
+              <td class="text-right font-mono tabular text-muted !pr-4">{s.w}-{s.d}-{s.l}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Base>

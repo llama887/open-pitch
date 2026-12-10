@@ -1,0 +1,117 @@
+---
+import Base from "../../../layouts/Base.astro";
+import LeaderboardTable from "../../../components/board/LeaderboardTable";
+import EloChart from "../../../components/board/EloChart";
+import H2HMatrix from "../../../components/board/H2HMatrix";
+import MatchList from "../../../components/MatchList.astro";
+import MatchBrowser from "../../../components/board/MatchBrowser";
+import StatTile from "../../../components/StatTile.astro";
+import league from "../../../data/league.json";
+import type { LeagueData } from "../../../league/types";
+import type { Mode, Track } from "../../../sim/env";
+import { LEAGUE_TRACKS, MODES, TRACKS, TRACK_IDS, boardHref, boardId, href } from "../../../lib/site";
+
+export function getStaticPaths() {
+  return LEAGUE_TRACKS.flatMap((track) => MODES.map((mode) => ({ params: { track, mode } })));
+}
+
+const { track, mode } = Astro.params as { track: Track; mode: Mode };
+const data = league as unknown as LeagueData;
+const board = data.boards[boardId(track, mode)];
+const meta = TRACKS[track];
+const updated = new Date(data.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const leader = board.standings[0];
+const second = board.standings[1];
+const gap = leader.gapNext!;
+const lead = leader.elo - second.elo;
+const fmtGap = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
+const couldLead = board.standings.filter((s) => s.rankLo === 1).length;
+---
+<Base title={`${meta.name} ${mode} leaderboard`} active="leaderboard" description={`${meta.name} ${mode} standings: Bradley–Terry ratings on the Elo scale from ${board.matches} rated matches.`}>
+  <section class="border-b border-line">
+    <div class="container-x py-10">
+      <nav class="flex items-center gap-2 text-xs text-subtle" aria-label="Breadcrumb">
+        <a href={href("/leaderboard/")} class="hover:text-fg">Leaderboard</a><span aria-hidden="true">/</span>
+        <span>{meta.name}</span><span aria-hidden="true">/</span><span class="text-muted">{mode}</span>
+      </nav>
+      <div class="mt-4 flex flex-wrap items-end justify-between gap-6">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class={`chip ${meta.statusTone === "live" ? "!text-good" : "!text-warn"}`}>
+              <span class={`h-1.5 w-1.5 rounded-full ${meta.statusTone === "live" ? "bg-good" : "bg-warn"}`} aria-hidden="true"></span>{meta.status}
+            </span>
+            <span class="chip font-mono">{data.season} · R{board.rounds}</span>
+          </div>
+          <h1 class="h-display mt-3 text-[2.6rem] min-[380px]:text-5xl sm:text-6xl">{meta.name} <span class="accent-mark">{mode}</span></h1>
+          <p class="mt-3 max-w-2xl text-muted">
+            {lead === 0
+              ? <>{leader.name} and {second.name} are level at <span class="font-mono text-fg">{leader.elo}</span>.</>
+              : <>{leader.name} leads {second.name} by <span class="font-mono text-fg">{lead}</span>.</>}
+            {" "}{gap.lo > 0
+              ? <>The 95% interval of the gap (<span class="font-mono">{fmtGap(gap.lo)}</span> to <span class="font-mono">{fmtGap(gap.hi)}</span>) excludes zero, so the order is settled.</>
+              : <>The 95% interval of the gap runs from <span class="font-mono">{fmtGap(gap.lo)}</span> to <span class="font-mono">{fmtGap(gap.hi)}</span>, so the top spot is not settled: {leader.name} stays ahead in {Math.round(gap.p * 100)}% of bootstrap refits.</>}
+            {" "}{couldLead > 1 && <>{couldLead} teams could still be first.</>} Updated {updated}.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <div class="seg" role="group" aria-label="Track">
+            {TRACK_IDS.map((t) => (
+              <a href={boardHref(t, mode)} aria-current={t === track ? "page" : undefined}><span class="sm:hidden">{TRACKS[t].short}</span><span class="hidden sm:inline">{TRACKS[t].name}</span></a>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div class="mt-8 hidden gap-3 sm:grid sm:grid-cols-3 md:grid-cols-5">
+        <StatTile label="Rated matches" value={board.matches.toLocaleString("en-US")} hint={`${board.rounds} rounds`} />
+        <StatTile label="Teams" value={board.standings.length} hint="9 house bots" />
+        <StatTile label="Goals / match" value={board.goalsPerMatch.toFixed(2)} hint="first to 2 wins" />
+        <StatTile label="Draw rate" value={`${Math.round(board.drawRate * 100)}%`} hint={`${Math.round(board.timeoutRate * 100)}% hit the clock`} />
+        <StatTile label="Avg length" value={`${Math.round(board.avgSeconds)}s`} hint="of 150s max" />
+      </div>
+    </div>
+  </section>
+
+  <section class="container-x py-10">
+    <LeaderboardTable client:load standings={board.standings} track={track} mode={mode} />
+    <div class="mt-4 grid grid-cols-2 gap-2 sm:hidden">
+      <StatTile label="Rated matches" value={board.matches.toLocaleString("en-US")} hint={`${board.rounds} rounds`} />
+      <StatTile label="Goals / match" value={board.goalsPerMatch.toFixed(2)} hint="first to 2 wins" />
+      <StatTile label="Draw rate" value={`${Math.round(board.drawRate * 100)}%`} hint={`${Math.round(board.timeoutRate * 100)}% hit the clock`} />
+      {true && <StatTile label="Avg length" value={`${Math.round(board.avgSeconds)}s`} hint="of 150s max" />}
+    </div>
+    <p class="mt-3 text-xs leading-relaxed text-subtle">
+      Rating: Bradley–Terry maximum likelihood on all {board.matches} matches, on the Elo scale, centred so the founding house bots average 1500. The range under each rating is its 95% bootstrap interval. Rank is the range of positions the bootstrap can't rule out: 1 plus the teams clearly ahead, to the field size minus the teams clearly behind. <a href={href("/rules/#rating")} class="underline decoration-line-strong underline-offset-2 hover:text-fg">Method</a>
+    </p>
+  </section>
+
+  <section class="container-x grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
+    <div class="card p-5">
+      <div class="mb-4 flex items-baseline justify-between gap-3">
+        <h2 class="h-display text-2xl">Rating history</h2>
+        <span class="text-xs text-subtle">Refit after each round · Random ({board.standings.find((s) => s.id === "random")?.elo}) off-chart</span>
+      </div>
+      <EloChart client:visible standings={board.standings.filter((s) => s.id !== "random")} rounds={board.rounds} height={330} />
+    </div>
+    <div class="card p-5">
+      <div class="mb-4 flex items-baseline justify-between gap-3">
+        <h2 class="h-display text-2xl">Head to head</h2>
+        <span class="text-xs text-subtle">Score share, row vs column</span>
+      </div>
+      <H2HMatrix client:visible standings={board.standings} h2h={board.h2h} />
+    </div>
+  </section>
+
+  <section class="container-x mt-6">
+    <div class="card overflow-hidden">
+      <div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-line px-4 py-4">
+        <h2 class="h-display text-2xl">Latest matches</h2>
+        <span class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-subtle">
+          <span>TO = decided on time</span>
+          <a href={href(`/data/${board.id}.json`)} download class="font-semibold text-muted hover:text-fg">Download all {board.matches} matches (JSON)</a>
+        </span>
+      </div>
+      <MatchList board={board.id} matches={board.recent} />
+      <MatchBrowser client:idle board={board.id} rounds={board.rounds} teams={board.standings.map((s) => ({ id: s.id, name: s.name }))} />
+    </div>
+  </section>
+</Base>

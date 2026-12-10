@@ -1,0 +1,15 @@
+---
+// The quadruped ladder lives on the track page; keep the old leaderboard URL working.
+import { href } from "../../../lib/site";
+const to = href("/quadruped/#ladder");
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="refresh" content={`0; url=${to}`} />
+    <link rel="canonical" href={to} />
+    <title>Quadruped Soccer ladder</title>
+  </head>
+  <body><p>Moved to <a href={to}>Quadruped Soccer</a>.</p></body>
+</html>

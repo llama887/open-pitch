@@ -1,0 +1,140 @@
+---
+import Base from "../../layouts/Base.astro";
+import IsaacGallery from "../../components/isaac/IsaacGallery";
+import LiveLadderPanel from "../../components/board/LiveLadderPanel";
+import isaac from "../../data/isaac.json";
+import type { IsaacData } from "../../league/isaacTypes";
+import { QUAD, TRACKS, href, quadFile } from "../../lib/site";
+
+const data = isaac as unknown as IsaacData;
+const meta = TRACKS.quadruped;
+const ladder = data.ladder;
+const totalEpisodes = data.recordings.reduce((t, r) => t + r.episodeCount, 0);
+const published = data.recordings.reduce((t, r) => t + r.episodes.length, 0);
+const file = (path: string) => ({ path, url: quadFile(path) });
+const spec: [string, string, ReturnType<typeof file>][] = [
+  ["Robots", "Unitree Go2 (Isaac Lab asset), 12 joints, 19 links. Two red, two blue.", file("src/robot_soccer/team_env.py")],
+  ["Pitch", `${data.field.length} × ${data.field.width} m, walls ${data.field.wallHeight} m high. Goals ${data.field.goalWidth} m wide, ${data.field.goalDepth} m deep.`, file("runtime_project/isaac_go2_low_level_rl/isaac_go2_low_level_rl/tasks/manager_based/soccer/soccer_scene_cfg.py")],
+  ["Ball", `Radius ${data.field.ballRadius} m, 0.43 kg.`, file("runtime_project/isaac_go2_low_level_rl/isaac_go2_low_level_rl/tasks/manager_based/soccer/soccer_scene_cfg.py")],
+  ["Rates", "200 Hz physics, 50 Hz env ticks. A policy may decide at a lower rate (it must divide 50) and its action is held.", file("src/robot_soccer/team_train.py")],
+  ["Match", "One episode of up to 20 s. The first goal wins it; time-up or the ball going out is a draw. Falls do not end it.", file("src/robot_soccer/team_env.py")],
+  ["Goal", "The whole ball crosses the line at |x| = 4.0 m with its centre within 0.49 m of the middle.", file("src/robot_soccer/task_limits.py")],
+  ["Observation", "78 floats per robot: 48 proprioceptive, 22 task features (ball, goal, walls, nearest opponent), 8 for teammate and the other opponent. All in the robot's body frame.", file("src/robot_soccer/observations.py")],
+  ["Action", "12 joint targets per robot. Position control: standing pose + 0.25·a (PD, Kp 25). Velocity control: 6 rad/s per unit.", file("src/robot_soccer/direct_env_cfg.py")],
+  ["Policy", "One shared MLP actor-critic [512, 256, 128] drives all four robots, each on its own observation.", file("src/robot_soccer/team_train.py")],
+];
+---
+<Base title="Quadruped Soccer" active="leaderboard" description="Unitree Go2 2v2 soccer in Isaac Sim: recorded matches, the env spec, contact signals for fouls, and the evaluation ladder.">
+  <section class="border-b border-line">
+    <div class="container-x py-10">
+      <nav class="flex items-center gap-2 text-xs text-subtle" aria-label="Breadcrumb">
+        <a href={href("/leaderboard/")} class="hover:text-fg">Leaderboard</a><span aria-hidden="true">/</span><span class="text-muted">{meta.name}</span>
+      </nav>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <span class="chip !text-warn"><span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true"></span>{meta.status}</span>
+        <span class="chip font-mono">2v2</span>
+        <span class="chip">Isaac Sim 4.5 · Isaac Lab 2.0</span>
+      </div>
+      <h1 class="h-display mt-3 text-5xl sm:text-6xl">Quadruped <span class="accent-mark">Soccer</span></h1>
+      <p class="mt-4 max-w-3xl text-lg leading-relaxed text-muted">{meta.summary}</p>
+      <p class="mt-3 max-w-3xl text-sm text-subtle">
+        Everything on this page comes from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>: {published} replays from {data.recordings.length} recordings ({totalEpisodes.toLocaleString("en-US")} episodes in all), written by its own <code class="font-mono">record_team.py</code>. The env is 2v2 only: a 5v5 board will follow when the env supports more robots.
+      </p>
+    </div>
+  </section>
+
+  <section class="container-x pt-8" id="replays">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <h2 class="h-display text-3xl">Recorded matches</h2>
+      <p class="text-xs text-subtle">Self-play recordings: each checkpoint plays itself.</p>
+    </div>
+    <IsaacGallery client:load data={data} />
+  </section>
+
+  <section class="container-x pt-12" id="ladder">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <h2 class="h-display text-3xl">Live Ladder</h2>
+      <a href={href("/compare/?track=quadruped")} class="text-sm font-semibold text-accent-text hover:underline">Run comparison or import eval_team.py JSON →</a>
+    </div>
+    <LiveLadderPanel client:load track="quadruped" title="Quadruped Go2 2v2 Live Standings" />
+    {ladder ? (
+      <div class="card mt-4 overflow-x-auto">
+        <table class="table-pitch min-w-[560px]">
+          <caption class="sr-only">Quadruped 2v2 checkpoint ratings from eval_team.py results</caption>
+          <thead><tr><th class="!pl-4">Rank</th><th>Checkpoint</th><th class="text-right">Rating</th><th class="text-right">95% interval</th><th class="text-right">W-D-L</th><th class="text-right !pr-4">Episodes</th></tr></thead>
+          <tbody>
+            {ladder.standings.map((s) => (
+              <tr>
+                <td class="!pl-4 h-display text-lg tabular">{s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}</td>
+                <td class="font-mono text-sm">{s.name}</td>
+                <td class="text-right font-mono font-semibold tabular">{s.elo}</td>
+                <td class="text-right font-mono text-xs tabular text-subtle">{s.lo}–{s.hi}</td>
+                <td class="text-right font-mono tabular text-muted">{s.w}-{s.d}-{s.l}</td>
+                <td class="text-right font-mono tabular !pr-4">{s.episodes}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="border-t border-line px-4 py-3 text-xs text-subtle">From {ladder.files} <code class="font-mono">eval_team.py</code> runs, {ladder.episodes.toLocaleString("en-US")} episodes. Bradley–Terry on the Elo scale, centred at 1500, with 95% bootstrap intervals; a draw counts as half a win.</p>
+      </div>
+    ) : (
+      <div class="card mt-4 grid grid-cols-[minmax(0,1fr)] gap-6 p-5 lg:grid-cols-[1fr_1.2fr]">
+        <div>
+          <p class="font-semibold">Waiting for the first evaluation run</p>
+          <p class="mt-2 text-sm leading-relaxed text-muted">
+            Ratings come from matches between different checkpoints, played by the project's own <code class="font-mono">scripts/eval_team.py</code> (checkpoint A as red, B as blue, mean actions, win/draw/loss per start condition). The recordings above are self-play, so they can't rate anyone. No ratings are shown until real head-to-head results are imported.
+          </p>
+          <p class="mt-3 text-sm leading-relaxed text-muted">Each episode scores 1 for a goal, ½ for time-up or ball out, 0 for conceding, exactly as the training league does. The fit and intervals are the same as the PufferFootball ladders.</p>
+        </div>
+        <div>
+          <p class="eyebrow mb-2">To produce it (GPU node with Isaac Lab)</p>
+<pre class="codeblock" tabindex="0"><span class="c"># every ordered pair of checkpoints listed in checkpoints.txt</span>
+<span class="k">bash</span> run_league.sh checkpoints.txt evals/
+<span class="c"># each call is the project's own evaluator:</span>
+<span class="c"># scripts/eval_team.py --headless --red A.pt --blue B.pt --out evals/A__B.json</span>
+
+<span class="c"># then, in this site's repo</span>
+<span class="k">cp</span> evals/*.json isaac-evals/
+<span class="k">npm</span> run isaac          <span class="c"># fits the ladder, writes src/data/isaac.json</span></pre>
+          <p class="mt-2 text-xs text-subtle"><code class="font-mono">run_league.sh</code> is in this site's <code class="font-mono">scripts/isaac/</code>. Checkpoints must be <code class="font-mono">model_iteration_*.pt</code> files: <code class="font-mono">eval_team.py</code> needs their <code class="font-mono">adr_state</code>.</p>
+        </div>
+      </div>
+    )}
+  </section>
+
+  <section class="container-x pt-12" id="spec">
+    <h2 class="h-display text-3xl">The match</h2>
+    <div class="card mt-4 overflow-x-auto">
+      <table class="table-pitch min-w-[560px] text-sm">
+        <tbody>
+          {spec.map(([k, v, f]) => (
+            <tr>
+              <th scope="row" class="!pl-4 w-32 !align-top !normal-case !tracking-normal !text-sm !font-semibold !text-fg">{k}</th>
+              <td class="text-muted">{v}</td>
+              <td class="!pr-4 text-right font-mono text-[0.7rem] text-subtle">{f.url ? <a class="hover:text-fg" href={f.url}>{f.path.split("/").pop()}</a> : f.path.split("/").pop()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    {!QUAD.branch && <p class="mt-2 text-xs text-subtle">The 2v2 code is not on a public branch yet, so file names are listed without links.</p>}
+  </section>
+
+  <section class="container-x pt-12" id="fouls">
+    <h2 class="h-display text-3xl">Fouls: what the env measures</h2>
+    <p class="mt-3 max-w-3xl text-muted">The brief: no smashing the other team's robot, and no smashing your own head into the ground. The env already measures both. It charges them in the training reward, but it doesn't call fouls yet. These are the signals a foul rule would be built on.</p>
+    <div class="mt-5 grid gap-4 lg:grid-cols-2">
+      <div class="card p-5">
+        <div class="flex items-center gap-2"><span class="h-3.5 w-2.5 rounded-[2px] bg-[#ffd23f]" aria-hidden="true"></span><h3 class="font-semibold">Robot–robot contact</h3></div>
+        <p class="mt-2 text-sm leading-relaxed text-muted">Filtered contact sensors on every link report the largest force between each pair of robots. Teammate and opponent contact are kept separate. The optional training charge grows as <code class="font-mono">p·2<sup>t/doubling</sup></code> with contact time, capped at 1 per second. The project's notes found touches longer than 1 s were 13% of touches but 78% of contact time.</p>
+        <p class="mt-2 text-xs text-subtle">Proposed foul: continuous opponent contact past a time limit, or a contact force above a damage threshold. The limits are open.</p>
+      </div>
+      <div class="card p-5">
+        <div class="flex items-center gap-2"><span class="h-3.5 w-2.5 rounded-[2px] bg-muted" aria-hidden="true"></span><h3 class="font-semibold">Head or body on the floor</h3></div>
+        <p class="mt-2 text-sm leading-relaxed text-muted">A robot has a non-foot part on the floor when it tilts past 60°, or a link origin drops below its height: base 0.12 m, knee 0.03 m, hip and thigh 0.06 m, upper head 0.06 m, lower head 0.04 m. Training charges 1 per touchdown plus 1 per second down. The replays above show these intervals in the timeline.</p>
+        <p class="mt-2 text-xs text-subtle">Proposed foul: any touchdown, scored against the team. The env's separate "falls" counter fires on any base force above 1 N, which also catches bumps from the ball.</p>
+      </div>
+    </div>
+    <p class="mt-4 text-sm text-muted">Penalties are open questions on the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={href("/rules/#open-questions")}>rules page</a>.</p>
+  </section>
+</Base>

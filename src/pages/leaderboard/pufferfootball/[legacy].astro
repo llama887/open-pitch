@@ -1,0 +1,19 @@
+---
+// PufferFootball is rated 11v11 only. Keep the retired 2v2 and 5v5 board URLs working.
+import { PF_MODE, boardHref } from "../../../lib/site";
+export function getStaticPaths() {
+  return ["2v2", "5v5"].map((legacy) => ({ params: { legacy } }));
+}
+const to = boardHref("pufferfootball", PF_MODE);
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="refresh" content={`0; url=${to}`} />
+    <link rel="canonical" href={to} />
+    <meta name="robots" content="noindex" />
+    <title>PufferFootball 11v11 leaderboard</title>
+  </head>
+  <body><p>PufferFootball is now rated 11v11 only. <a href={to}>Go to the 11v11 leaderboard</a>.</p></body>
+</html>

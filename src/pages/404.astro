@@ -1,0 +1,17 @@
+---
+import Base from "../layouts/Base.astro";
+import { href } from "../lib/site";
+---
+<Base title="Not found">
+  <section class="container-x grid min-h-[60vh] place-items-center py-16 text-center">
+    <div>
+      <p class="eyebrow">404</p>
+      <h1 class="h-display mt-3 text-6xl sm:text-7xl">Wide of the post</h1>
+      <p class="mx-auto mt-4 max-w-md text-muted">That page isn't here. It may have moved, or the link may be from before a rename.</p>
+      <div class="mt-7 flex flex-wrap justify-center gap-3">
+        <a href={href("/leaderboard/")} class="btn btn-primary">Leaderboard</a>
+        <a href={href("/")} class="btn btn-ghost">Home</a>
+      </div>
+    </div>
+  </section>
+</Base>

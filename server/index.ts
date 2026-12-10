@@ -1,0 +1,889 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { extname, join, normalize, resolve } from "node:path";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { DATA_DIR, db, getComparison, getComparisons, getPolicies, getPolicy, PROJECT_ROOT, seedInitialData, UPLOADS_DIR } from "./db";
+import { importEvalJson } from "./importers";
+import { checkModalHealth, dispatchToModal, getModalConfig, pollModalCallStatus, validateCheckpointOnModal } from "./modalClient";
+import { canRunLocallyOcean, runLocalOceanComparison, validateOceanJsPolicy } from "./oceanRunner";
+import { computeHeadToHead, computeLeaderboard } from "./ratings";
+import { TRACK_META, type ComparisonRow, type PolicyFormat, type PolicyRow, type TrackId } from "./types";
+
+seedInitialData();
+
+const app = new Hono();
+const DIST_DIR = resolve(PROJECT_ROOT, "dist");
+
+app.use("/api/*", cors());
+
+const VALID_TRACKS = new Set<TrackId>(["puffer-grf", "puffer-ocean", "quadruped"]);
+
+function isTrack(x: string): x is TrackId {
+  return VALID_TRACKS.has(x as TrackId);
+}
+
+function slugify(str: string): string {
+  return (
+    str
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 42) || "team"
+  );
+}
+
+function inferPolicyFormat(track: TrackId, fileName?: string | null, explicit?: string | null): PolicyFormat {
+  if (explicit && ["grf-pt", "ocean-house", "ocean-js", "ocean-onnx", "ocean-bin", "quad-pt", "builtin-bot"].includes(explicit)) {
+    return explicit as PolicyFormat;
+  }
+  const ext = fileName ? extname(fileName).toLowerCase() : "";
+  if (track === "quadruped") return "quad-pt";
+  if (track === "puffer-grf") return "grf-pt";
+  if (ext === ".js" || ext === ".mjs") return "ocean-js";
+  if (ext === ".onnx") return "ocean-onnx";
+  return "ocean-bin";
+}
+
+function getPublicBaseUrl(req: Request): string {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, "");
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`;
+  const proto = req.headers.get("x-forwarded-proto") || "http";
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || `localhost:${process.env.PORT || 3000}`;
+  return `${proto}://${host}`;
+}
+
+function policyDownloadUrl(policy: PolicyRow, publicBase: string): string | null {
+  if (policy.external_url) return policy.external_url;
+  if (policy.file_path) return `${publicBase}/api/policies/${encodeURIComponent(policy.id)}/download`;
+  return null;
+}
+
+function checkAdmin(req: Request): boolean {
+  const adminKey = process.env.ADMIN_KEY;
+  if (!adminKey) return true; // open if no ADMIN_KEY configured
+  const provided = req.headers.get("x-admin-key") || new URL(req.url).searchParams.get("adminKey") || "";
+  return provided === adminKey;
+}
+
+function serializePolicy(p: PolicyRow) {
+  let authors: string[] = [];
+  let validation: any = null;
+  try {
+    authors = JSON.parse(p.authors);
+  } catch {
+    authors = [];
+  }
+  try {
+    validation = p.validation_json ? JSON.parse(p.validation_json) : null;
+  } catch {
+    validation = null;
+  }
+  return {
+    id: p.id,
+    track: p.track,
+    name: p.name,
+    authors,
+    description: p.description,
+    repoUrl: p.repo_url,
+    kind: p.kind,
+    policyFormat: p.policy_format,
+    controlArm: p.control_arm,
+    fileName: p.file_name,
+    fileSize: p.file_size,
+    fileSha256: p.file_sha256,
+    externalUrl: p.external_url,
+    hasFile: Boolean(p.file_path),
+    validationStatus: p.validation_status,
+    validation,
+    status: p.status,
+    createdAt: p.created_at,
+  };
+}
+
+function serializeComparison(c: ComparisonRow, policyNames?: Map<string, string>) {
+  let config: any = null;
+  let details: any = null;
+  try {
+    config = c.config_json ? JSON.parse(c.config_json) : null;
+  } catch {}
+  try {
+    details = c.details_json ? JSON.parse(c.details_json) : null;
+  } catch {}
+  return {
+    id: c.id,
+    batchId: c.batch_id,
+    track: c.track,
+    policyAId: c.policy_a_id,
+    policyBId: c.policy_b_id,
+    policyAName: policyNames?.get(c.policy_a_id) ?? c.policy_a_id,
+    policyBName: policyNames?.get(c.policy_b_id) ?? c.policy_b_id,
+    runner: c.runner,
+    status: c.status,
+    modalCallId: c.modal_call_id,
+    episodes: c.episodes,
+    seed: c.seed,
+    swapSides: Boolean(c.swap_sides),
+    config,
+    winsA: c.wins_a,
+    draws: c.draws,
+    winsB: c.wins_b,
+    goalsA: c.goals_a,
+    goalsB: c.goals_b,
+    scoreA: c.score_a,
+    details,
+    logs: c.logs,
+    error: c.error,
+    rated: Boolean(c.rated),
+    createdAt: c.created_at,
+    startedAt: c.started_at,
+    completedAt: c.completed_at,
+  };
+}
+
+function persistComparisonCompletion(
+  comp: ComparisonRow,
+  result: {
+    winsA: number;
+    draws: number;
+    winsB: number;
+    goalsA?: number;
+    goalsB?: number;
+    scoreA: number;
+    episodes: number;
+    details?: any;
+    logs?: string;
+    matches?: Array<{
+      seed?: number | null;
+      condition?: string | null;
+      sideA?: "red" | "blue";
+      goalsA: number;
+      goalsB: number;
+      scoreA: number;
+      weight?: number;
+      ticks?: number | null;
+      replayUrl?: string | null;
+    }>;
+  },
+) {
+  const now = new Date().toISOString();
+  db.exec("BEGIN");
+  try {
+    db.prepare(`
+      UPDATE comparisons
+      SET status = 'completed',
+          wins_a = ?, draws = ?, wins_b = ?,
+          goals_a = ?, goals_b = ?, score_a = ?,
+          episodes = ?, details_json = ?, logs = COALESCE(?, logs),
+          error = NULL, completed_at = ?
+      WHERE id = ?
+    `).run(
+      result.winsA,
+      result.draws,
+      result.winsB,
+      result.goalsA ?? result.winsA,
+      result.goalsB ?? result.winsB,
+      result.scoreA,
+      result.episodes,
+      result.details ? JSON.stringify(result.details) : null,
+      result.logs ?? null,
+      now,
+      comp.id,
+    );
+
+    if (comp.rated) {
+      db.prepare("DELETE FROM matches WHERE comparison_id = ?").run(comp.id);
+      const insertMatch = db.prepare(`
+        INSERT INTO matches (
+          id, comparison_id, track, policy_a_id, policy_b_id, seed, condition,
+          goals_a, goals_b, score_a, weight, ticks, replay_url, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      if (result.matches && result.matches.length > 0) {
+        result.matches.forEach((m, idx) => {
+          const aIsRed = (m.sideA ?? "red") === "red";
+          const redId = aIsRed ? comp.policy_a_id : comp.policy_b_id;
+          const blueId = aIsRed ? comp.policy_b_id : comp.policy_a_id;
+          const ga = aIsRed ? m.goalsA : m.goalsB;
+          const gb = aIsRed ? m.goalsB : m.goalsA;
+          const scoreRed = aIsRed ? m.scoreA : +(1 - m.scoreA).toFixed(4);
+          insertMatch.run(
+            `${comp.id}-m${idx}`,
+            comp.id,
+            comp.track,
+            redId,
+            blueId,
+            m.seed ?? null,
+            m.condition ?? null,
+            ga,
+            gb,
+            scoreRed,
+            Math.max(1, m.weight ?? 1),
+            m.ticks ?? null,
+            m.replayUrl ?? null,
+            now,
+          );
+        });
+      } else {
+        insertMatch.run(
+          `${comp.id}-agg`,
+          comp.id,
+          comp.track,
+          comp.policy_a_id,
+          comp.policy_b_id,
+          comp.seed,
+          comp.track,
+          result.goalsA ?? result.winsA,
+          result.goalsB ?? result.winsB,
+          result.scoreA,
+          Math.max(1, result.episodes),
+          null,
+          null,
+          now,
+        );
+      }
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+async function launchComparisonJob(opts: {
+  req: Request;
+  track: TrackId;
+  policyA: PolicyRow;
+  policyB: PolicyRow;
+  episodes: number;
+  seed: number;
+  swapSides: boolean;
+  conditions: string[];
+  batchId?: string | null;
+  rated?: boolean;
+}): Promise<ComparisonRow> {
+  const { req, track, policyA, policyB, episodes, seed, swapSides, conditions, batchId = null, rated = true } = opts;
+  const id = `cmp-${randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+
+  const localOcean = canRunLocallyOcean(policyA, policyB);
+  const runner: ComparisonRow["runner"] = localOcean
+    ? "local-ocean"
+    : track === "puffer-grf"
+      ? "modal-grf"
+      : track === "quadruped"
+        ? "modal-quadruped"
+        : "modal-ocean";
+
+  db.prepare(`
+    INSERT INTO comparisons (
+      id, batch_id, track, policy_a_id, policy_b_id, runner, status,
+      episodes, seed, swap_sides, config_json, rated, created_at, started_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    batchId,
+    track,
+    policyA.id,
+    policyB.id,
+    runner,
+    episodes,
+    seed,
+    swapSides ? 1 : 0,
+    JSON.stringify({ conditions }),
+    rated ? 1 : 0,
+    now,
+    now,
+  );
+
+  const comp = getComparison(id)!;
+
+  if (localOcean) {
+    try {
+      const res = runLocalOceanComparison({ policyA, policyB, episodes, seed, swapSides });
+      persistComparisonCompletion(comp, {
+        winsA: res.winsA,
+        draws: res.draws,
+        winsB: res.winsB,
+        goalsA: res.goalsA,
+        goalsB: res.goalsB,
+        scoreA: res.scoreA,
+        episodes: res.episodes,
+        details: { runner: "local-ocean", matches: res.matches.slice(0, 40) },
+        logs: `Ran ${res.episodes} deterministic 11v11 Ocean matches (${res.winsA}W-${res.draws}D-${res.winsB}L, goals ${res.goalsA}-${res.goalsB}).`,
+        matches: res.matches.map((m) => ({
+          seed: m.seed,
+          condition: "11v11",
+          sideA: m.sideA,
+          goalsA: m.goalsA,
+          goalsB: m.goalsB,
+          scoreA: m.scoreA,
+          weight: 1,
+          ticks: m.ticks,
+          replayUrl: m.replayUrl,
+        })),
+      });
+    } catch (err) {
+      db.prepare("UPDATE comparisons SET status = 'failed', error = ?, completed_at = ? WHERE id = ?").run(
+        err instanceof Error ? err.message : String(err),
+        new Date().toISOString(),
+        id,
+      );
+    }
+    return getComparison(id)!;
+  }
+
+  // Dispatch to Modal cloud evaluator
+  const publicBase = getPublicBaseUrl(req);
+  const modalPayload = {
+    job_id: id,
+    track,
+    episodes,
+    seed,
+    swap_sides: swapSides,
+    conditions,
+    callback_url: `${publicBase}/api/webhooks/modal`,
+    policy_a: {
+      id: policyA.id,
+      name: policyA.name,
+      kind: policyA.kind,
+      policy_format: policyA.policy_format,
+      control_arm: policyA.control_arm,
+      download_url: policyDownloadUrl(policyA, publicBase),
+    },
+    policy_b: {
+      id: policyB.id,
+      name: policyB.name,
+      kind: policyB.kind,
+      policy_format: policyB.policy_format,
+      control_arm: policyB.control_arm,
+      download_url: policyDownloadUrl(policyB, publicBase),
+    },
+  };
+
+  const dispatched = await dispatchToModal(modalPayload);
+  if (dispatched.ok) {
+    db.prepare("UPDATE comparisons SET status = 'running', modal_call_id = ?, logs = ? WHERE id = ?").run(
+      dispatched.modalCallId ?? null,
+      `Dispatched to Modal (${runner})${dispatched.modalCallId ? ` · call ${dispatched.modalCallId}` : ""}`,
+      id,
+    );
+  } else {
+    db.prepare("UPDATE comparisons SET status = 'failed', error = ?, completed_at = ? WHERE id = ?").run(
+      dispatched.error || "Failed to dispatch to Modal",
+      new Date().toISOString(),
+      id,
+    );
+  }
+  return getComparison(id)!;
+}
+
+// ---------------- API ROUTES ----------------
+
+app.get("/api/health", async (c) => {
+  const modal = await checkModalHealth();
+  const policyCount = (db.prepare("SELECT COUNT(*) as c FROM policies WHERE status = 'active'").get() as { c: number }).c;
+  const compCount = (db.prepare("SELECT COUNT(*) as c FROM comparisons").get() as { c: number }).c;
+  const matchCount = (db.prepare("SELECT COUNT(*) as c FROM matches").get() as { c: number }).c;
+  return c.json({
+    ok: true,
+    service: "open-pitch-competition",
+    railway: Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PUBLIC_DOMAIN),
+    modal,
+    counts: { policies: policyCount, comparisons: compCount, matches: matchCount },
+    time: new Date().toISOString(),
+  });
+});
+
+app.get("/api/tracks", (c) => {
+  const tracks = (Object.keys(TRACK_META) as TrackId[]).map((id) => {
+    const policies = (db.prepare("SELECT COUNT(*) as c FROM policies WHERE track = ? AND status = 'active'").get(id) as { c: number }).c;
+    const submissions = (
+      db.prepare("SELECT COUNT(*) as c FROM policies WHERE track = ? AND status = 'active' AND kind = 'submission'").get(id) as { c: number }
+    ).c;
+    const comparisons = (db.prepare("SELECT COUNT(*) as c FROM comparisons WHERE track = ?").get(id) as { c: number }).c;
+    const matches = (db.prepare("SELECT COALESCE(SUM(weight), 0) as c FROM matches WHERE track = ?").get(id) as { c: number }).c;
+    return { ...TRACK_META[id], counts: { policies, submissions, comparisons, episodes: matches } };
+  });
+  return c.json({ tracks });
+});
+
+app.get("/api/policies", (c) => {
+  const track = c.req.query("track");
+  if (track && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
+  const rows = getPolicies(track);
+  return c.json({ policies: rows.map(serializePolicy) });
+});
+
+app.get("/api/policies/:id", (c) => {
+  const row = getPolicy(c.req.param("id"));
+  if (!row) return c.json({ error: "Policy not found" }, 404);
+  return c.json({ policy: serializePolicy(row) });
+});
+
+app.get("/api/policies/:id/download", (c) => {
+  const row = getPolicy(c.req.param("id"));
+  if (!row || !row.file_path) return c.json({ error: "Policy checkpoint file not found" }, 404);
+  const abs = resolve(UPLOADS_DIR, row.file_path);
+  if (!abs.startsWith(UPLOADS_DIR) || !existsSync(abs)) {
+    return c.json({ error: "File missing on disk" }, 404);
+  }
+  const st = statSync(abs);
+  const stream = createReadStream(abs);
+  return new Response(stream as any, {
+    headers: {
+      "content-type": "application/octet-stream",
+      "content-length": String(st.size),
+      "content-disposition": `attachment; filename="${(row.file_name || `${row.id}.bin`).replace(/"/g, "")}"`,
+    },
+  });
+});
+
+app.post("/api/policies", async (c) => {
+  const contentType = c.req.header("content-type") || "";
+  let trackRaw = "";
+  let name = "";
+  let authorsRaw = "";
+  let email: string | null = null;
+  let description: string | null = null;
+  let repoUrl: string | null = null;
+  let controlArm: string | null = null;
+  let policyFormatExplicit: string | null = null;
+  let externalUrl: string | null = null;
+  let autoEval = false;
+  let uploadedFile: File | null = null;
+
+  if (contentType.includes("multipart/form-data")) {
+    const body = await c.req.parseBody();
+    trackRaw = String(body.track || "").trim();
+    name = String(body.name || "").trim();
+    authorsRaw = String(body.authors || "").trim();
+    email = body.email ? String(body.email).trim() : null;
+    description = body.description ? String(body.description).trim() : null;
+    repoUrl = body.repoUrl || body.repo_url ? String(body.repoUrl || body.repo_url).trim() : null;
+    controlArm = body.controlArm || body.control_arm ? String(body.controlArm || body.control_arm).trim() : null;
+    policyFormatExplicit = body.policyFormat || body.policy_format ? String(body.policyFormat || body.policy_format).trim() : null;
+    externalUrl = body.externalUrl || body.external_url ? String(body.externalUrl || body.external_url).trim() : null;
+    autoEval = String(body.autoEval || body.auto_eval || "").toLowerCase() === "true" || body.autoEval === "1";
+    const maybeFile = body.file || body.checkpoint;
+    if (maybeFile && typeof maybeFile === "object" && "arrayBuffer" in maybeFile) {
+      uploadedFile = maybeFile as File;
+    }
+  } else {
+    const body = await c.req.json().catch(() => ({}));
+    trackRaw = String(body.track || "").trim();
+    name = String(body.name || "").trim();
+    authorsRaw = Array.isArray(body.authors) ? body.authors.join(", ") : String(body.authors || "").trim();
+    email = body.email ? String(body.email).trim() : null;
+    description = body.description ? String(body.description).trim() : null;
+    repoUrl = body.repoUrl || body.repo_url ? String(body.repoUrl || body.repo_url).trim() : null;
+    controlArm = body.controlArm || body.control_arm ? String(body.controlArm || body.control_arm).trim() : null;
+    policyFormatExplicit = body.policyFormat || body.policy_format ? String(body.policyFormat || body.policy_format).trim() : null;
+    externalUrl = body.externalUrl || body.external_url ? String(body.externalUrl || body.external_url).trim() : null;
+    autoEval = Boolean(body.autoEval || body.auto_eval);
+  }
+
+  if (!isTrack(trackRaw)) {
+    return c.json({ error: "track must be one of: puffer-grf, puffer-ocean, quadruped" }, 400);
+  }
+  if (!name || name.length < 2 || name.length > 80) {
+    return c.json({ error: "Team / policy name must be 2–80 characters" }, 400);
+  }
+  if (!uploadedFile && !externalUrl) {
+    return c.json({ error: "Provide either a policy checkpoint file upload or a direct checkpoint URL" }, 400);
+  }
+  if (externalUrl && !/^https?:\/\//i.test(externalUrl)) {
+    return c.json({ error: "externalUrl must start with http:// or https://" }, 400);
+  }
+
+  const authors = authorsRaw
+    ? authorsRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : ["Anonymous"];
+
+  const id = `${slugify(name)}-${randomUUID().slice(0, 6)}`;
+  const now = new Date().toISOString();
+  let relFilePath: string | null = null;
+  let fileName: string | null = null;
+  let fileSize: number | null = null;
+  let fileSha256: string | null = null;
+
+  if (uploadedFile && uploadedFile.size > 0) {
+    if (uploadedFile.size > 250 * 1024 * 1024) {
+      return c.json({ error: "File too large (max 250 MB upload; use external URL for larger artifacts)" }, 413);
+    }
+    const safeName = (uploadedFile.name || "policy.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const policyDir = join(UPLOADS_DIR, id);
+    mkdirSync(policyDir, { recursive: true });
+    const absPath = join(policyDir, safeName);
+    const buf = Buffer.from(await uploadedFile.arrayBuffer());
+    writeFileSync(absPath, buf);
+    relFilePath = `${id}/${safeName}`;
+    fileName = safeName;
+    fileSize = buf.length;
+    fileSha256 = createHash("sha256").update(buf).digest("hex");
+  }
+
+  const policyFormat = inferPolicyFormat(trackRaw, fileName || externalUrl, policyFormatExplicit);
+  let validationStatus: PolicyRow["validation_status"] = "pending";
+  let validationObj: any = { message: "Queued for validation" };
+
+  // Local immediate validation for Ocean JS policies
+  if (policyFormat === "ocean-js" && relFilePath) {
+    try {
+      validationObj = validateOceanJsPolicy(join(UPLOADS_DIR, relFilePath));
+      validationStatus = "valid";
+    } catch (err) {
+      validationStatus = "failed";
+      validationObj = { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  db.prepare(`
+    INSERT INTO policies (
+      id, track, name, authors, email, description, repo_url, kind, policy_format,
+      control_arm, file_path, file_name, file_size, file_sha256, external_url,
+      validation_status, validation_json, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'submission', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+  `).run(
+    id,
+    trackRaw,
+    name,
+    JSON.stringify(authors),
+    email,
+    description,
+    repoUrl,
+    policyFormat,
+    controlArm,
+    relFilePath,
+    fileName,
+    fileSize,
+    fileSha256,
+    externalUrl,
+    validationStatus,
+    JSON.stringify(validationObj),
+    now,
+  );
+
+  let policy = getPolicy(id)!;
+
+  // Trigger Modal checkpoint validation asynchronously if Modal is configured & policy is PyTorch/ONNX
+  if (validationStatus === "pending") {
+    const dlUrl = policyDownloadUrl(policy, getPublicBaseUrl(c.req.raw));
+    if (dlUrl && getModalConfig().validateUrl) {
+      const valRes = await validateCheckpointOnModal({
+        policy_id: id,
+        track: trackRaw,
+        policy_format: policyFormat,
+        download_url: dlUrl,
+        control_arm: controlArm,
+      });
+      if (valRes.ok && valRes.report) {
+        const st = valRes.report.ok ? "valid" : "warning";
+        db.prepare("UPDATE policies SET validation_status = ?, validation_json = ? WHERE id = ?").run(
+          st,
+          JSON.stringify(valRes.report),
+          id,
+        );
+        policy = getPolicy(id)!;
+      }
+    }
+  }
+
+  // Optional auto-placement matches against baselines
+  const spawnedComparisons: ComparisonRow[] = [];
+  if (autoEval && policy.validation_status !== "failed") {
+    const batchId = `placement-${id}`;
+    const baselines = getPolicies(trackRaw).filter((p) => p.kind === "baseline" && p.id !== id);
+    const targets =
+      trackRaw === "puffer-ocean"
+        ? baselines.filter((b) => ["zonal-v2", "striker", "keeper-striker", "bully"].includes(b.id))
+        : trackRaw === "puffer-grf"
+          ? baselines.filter((b) => ["grf-bot-easy", "grf-bot-medium"].includes(b.id))
+          : getPolicies("quadruped").filter((p) => p.id !== id).slice(0, 2);
+
+    for (const opp of targets) {
+      const cmp = await launchComparisonJob({
+        req: c.req.raw,
+        track: trackRaw,
+        policyA: policy,
+        policyB: opp,
+        episodes: trackRaw === "puffer-ocean" ? 12 : TRACK_META[trackRaw].defaultEpisodes,
+        seed: 2026,
+        swapSides: true,
+        conditions: TRACK_META[trackRaw].defaultConditions,
+        batchId,
+        rated: true,
+      });
+      spawnedComparisons.push(cmp);
+    }
+  }
+
+  return c.json(
+    {
+      policy: serializePolicy(policy),
+      comparisons: spawnedComparisons.map((cm) => serializeComparison(cm)),
+    },
+    201,
+  );
+});
+
+app.delete("/api/policies/:id", (c) => {
+  if (!checkAdmin(c.req.raw)) return c.json({ error: "Admin key required" }, 403);
+  const id = c.req.param("id");
+  const p = getPolicy(id);
+  if (!p) return c.json({ error: "Policy not found" }, 404);
+  if (p.kind === "baseline") return c.json({ error: "Cannot delete built-in baseline policy" }, 400);
+  db.prepare("UPDATE policies SET status = 'archived' WHERE id = ?").run(id);
+  return c.json({ ok: true, id });
+});
+
+app.get("/api/leaderboard", (c) => {
+  const track = c.req.query("track") || "puffer-ocean";
+  if (!isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
+  return c.json(computeLeaderboard(track));
+});
+
+app.get("/api/compare/head-to-head", (c) => {
+  const track = c.req.query("track") || "puffer-ocean";
+  const a = c.req.query("a") || "";
+  const b = c.req.query("b") || "";
+  if (!isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
+  if (!a || !b) return c.json({ error: "Query parameters a and b are required" }, 400);
+  return c.json(computeHeadToHead(track, a, b));
+});
+
+app.get("/api/comparisons", async (c) => {
+  const track = c.req.query("track");
+  if (track && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
+  const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") || 60)));
+  const rows = getComparisons(track, limit);
+
+  // Opportunistically poll any running Modal jobs so UI always reflects completion even if webhook was missed
+  for (const row of rows) {
+    if (row.status === "running" && row.modal_call_id) {
+      const polled = await pollModalCallStatus(row.modal_call_id);
+      if (polled.ok && polled.status === "completed" && polled.result) {
+        persistComparisonCompletion(row, polled.result);
+      } else if (polled.ok && polled.status === "failed") {
+        db.prepare("UPDATE comparisons SET status = 'failed', error = ?, completed_at = ? WHERE id = ?").run(
+          polled.error || "Modal job failed",
+          new Date().toISOString(),
+          row.id,
+        );
+      }
+    }
+  }
+
+  const fresh = getComparisons(track, limit);
+  const policies = getPolicies(track);
+  const nameMap = new Map(policies.map((p) => [p.id, p.name]));
+  return c.json({ comparisons: fresh.map((r) => serializeComparison(r, nameMap)) });
+});
+
+app.post("/api/comparisons", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const track = String(body.track || "");
+  if (!isTrack(track)) return c.json({ error: "track must be puffer-grf, puffer-ocean, or quadruped" }, 400);
+
+  const mode = String(body.mode || "pair"); // "pair" | "vs-field" | "round-robin"
+  const episodes = Math.max(2, Math.min(1024, Number(body.episodes || TRACK_META[track].defaultEpisodes)));
+  const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : Math.floor(Math.random() * 1_000_000);
+  const swapSides = body.swapSides !== false;
+  const rated = body.rated !== false;
+  const conditions: string[] = Array.isArray(body.conditions) && body.conditions.length
+    ? body.conditions.map(String)
+    : TRACK_META[track].defaultConditions;
+
+  const pairs: [PolicyRow, PolicyRow][] = [];
+  if (mode === "pair") {
+    const pa = getPolicy(String(body.policyAId || body.policy_a_id || ""));
+    const pb = getPolicy(String(body.policyBId || body.policy_b_id || ""));
+    if (!pa || !pb) return c.json({ error: "Both policyAId and policyBId must be valid policy IDs" }, 400);
+    if (pa.id === pb.id) return c.json({ error: "Select two different policies to compare" }, 400);
+    if (pa.track !== track || pb.track !== track) return c.json({ error: "Both policies must belong to the selected track" }, 400);
+    pairs.push([pa, pb]);
+  } else if (mode === "vs-field") {
+    const pa = getPolicy(String(body.policyAId || body.policy_a_id || ""));
+    if (!pa || pa.track !== track) return c.json({ error: "Valid policyAId required for vs-field mode" }, 400);
+    const opponentIds: string[] = Array.isArray(body.opponentIds) ? body.opponentIds : [];
+    const pool = opponentIds.length
+      ? opponentIds.map((id) => getPolicy(id)).filter((p): p is PolicyRow => Boolean(p && p.track === track && p.id !== pa.id))
+      : getPolicies(track).filter((p) => p.id !== pa.id);
+    if (!pool.length) return c.json({ error: "No opponent policies available in this track" }, 400);
+    for (const opp of pool.slice(0, 12)) pairs.push([pa, opp]);
+  } else if (mode === "round-robin") {
+    const ids: string[] = Array.isArray(body.policyIds) ? body.policyIds : [];
+    const chosen = ids
+      .map((id) => getPolicy(id))
+      .filter((p): p is PolicyRow => Boolean(p && p.track === track));
+    if (chosen.length < 2) return c.json({ error: "Select at least 2 policies for a round-robin comparison" }, 400);
+    if (chosen.length > 8) return c.json({ error: "Round-robin supports up to 8 policies per batch (28 pairs)" }, 400);
+    for (let i = 0; i < chosen.length; i++) {
+      for (let j = i + 1; j < chosen.length; j++) {
+        pairs.push([chosen[i], chosen[j]]);
+      }
+    }
+  } else {
+    return c.json({ error: `Unknown comparison mode: ${mode}` }, 400);
+  }
+
+  const batchId = pairs.length > 1 ? `batch-${randomUUID().slice(0, 8)}` : null;
+  const created: ComparisonRow[] = [];
+  for (let i = 0; i < pairs.length; i++) {
+    const [pa, pb] = pairs[i];
+    const cmp = await launchComparisonJob({
+      req: c.req.raw,
+      track,
+      policyA: pa,
+      policyB: pb,
+      episodes,
+      seed: seed + i * 997,
+      swapSides,
+      conditions,
+      batchId,
+      rated,
+    });
+    created.push(cmp);
+  }
+
+  const nameMap = new Map(getPolicies(track).map((p) => [p.id, p.name]));
+  return c.json(
+    {
+      batchId,
+      count: created.length,
+      comparisons: created.map((r) => serializeComparison(r, nameMap)),
+    },
+    201,
+  );
+});
+
+app.post("/api/comparisons/import", async (c) => {
+  try {
+    const ct = c.req.header("content-type") || "";
+    let jsonObj: any = null;
+    let policyAName: string | undefined;
+    let policyBName: string | undefined;
+    let controlArm: string | undefined;
+
+    if (ct.includes("multipart/form-data")) {
+      const body = await c.req.parseBody();
+      const file = body.file;
+      if (!file || typeof file !== "object" || !("text" in file)) {
+        return c.json({ error: "Attach a .json file in field 'file'" }, 400);
+      }
+      jsonObj = JSON.parse(await (file as File).text());
+      if (body.policyAName) policyAName = String(body.policyAName);
+      if (body.policyBName) policyBName = String(body.policyBName);
+      if (body.controlArm) controlArm = String(body.controlArm);
+    } else {
+      const body = await c.req.json();
+      jsonObj = body.data ?? body;
+      policyAName = body.policyAName;
+      policyBName = body.policyBName;
+      controlArm = body.controlArm;
+    }
+
+    const result = importEvalJson(jsonObj, { policyAName, policyBName, controlArm });
+    return c.json({ ok: true, ...result }, 201);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/webhooks/modal", async (c) => {
+  const secret = getModalConfig().secret;
+  if (secret) {
+    const provided = c.req.header("x-open-pitch-secret") || "";
+    if (provided !== secret) return c.json({ error: "Unauthorized webhook" }, 401);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const jobId = String(body.job_id || "");
+  const comp = getComparison(jobId);
+  if (!comp) return c.json({ error: `Unknown job_id: ${jobId}` }, 404);
+
+  if (body.status === "failed") {
+    db.prepare("UPDATE comparisons SET status = 'failed', error = ?, logs = COALESCE(?, logs), completed_at = ? WHERE id = ?").run(
+      String(body.error || "Modal evaluation failed"),
+      body.logs ? String(body.logs) : null,
+      new Date().toISOString(),
+      jobId,
+    );
+    return c.json({ ok: true, status: "failed" });
+  }
+
+  if (body.status === "completed" && body.result) {
+    persistComparisonCompletion(comp, body.result);
+    return c.json({ ok: true, status: "completed" });
+  }
+
+  if (body.logs) {
+    db.prepare("UPDATE comparisons SET logs = ? WHERE id = ?").run(String(body.logs), jobId);
+  }
+  return c.json({ ok: true, status: body.status || "running" });
+});
+
+// ---------------- STATIC ASTRO FRONTEND ----------------
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".txt": "text/plain; charset=utf-8",
+  ".bin": "application/octet-stream",
+  ".gz": "application/gzip",
+};
+
+app.get("*", (c) => {
+  const urlPath = decodeURIComponent(new URL(c.req.url).pathname);
+  const safeRel = normalize(urlPath).replace(/^(\.\.(\/|\\|$))+/, "").replace(/^[/\\]+/, "");
+  const candidates = [
+    join(DIST_DIR, safeRel),
+    join(DIST_DIR, safeRel, "index.html"),
+    join(DIST_DIR, `${safeRel}.html`),
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate.startsWith(DIST_DIR)) continue;
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      const ext = extname(candidate).toLowerCase();
+      const mime = MIME[ext] || "application/octet-stream";
+      const isImmutable = urlPath.startsWith("/_astro/");
+      const stream = createReadStream(candidate);
+      return new Response(stream as any, {
+        status: 200,
+        headers: {
+          "content-type": mime,
+          "cache-control": isImmutable ? "public, max-age=31536000, immutable" : "public, max-age=60",
+        },
+      });
+    }
+  }
+
+  const notFound = join(DIST_DIR, "404.html");
+  if (existsSync(notFound)) {
+    return new Response(createReadStream(notFound) as any, {
+      status: 404,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+  return c.text("Not Found", 404);
+});
+
+const port = Number(process.env.PORT || 3000);
+console.log(`[open-pitch] listening on http://0.0.0.0:${port} (DATA_DIR=${DATA_DIR}, DIST=${DIST_DIR})`);
+serve({ fetch: app.fetch, port, hostname: "0.0.0.0" });

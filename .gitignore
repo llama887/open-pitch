@@ -1,0 +1,12 @@
+node_modules
+dist
+.astro
+shots
+.env
+
+data/
+.env*
+tmp-*
+__pycache__/
+*.pyc
+

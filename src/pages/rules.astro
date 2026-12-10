@@ -1,0 +1,222 @@
+---
+import Base from "../layouts/Base.astro";
+import { DEFAULT_PARAMS, MAX_SPEED, MIN_SPEED, PLAYER_RADIUS, BALL_RADIUS, PLAYER_MASS, BALL_MASS, obsSize, ppsForMode } from "../sim/env";
+import { PF_MODE, SITE, href } from "../lib/site";
+import league from "../data/league.json";
+import type { LeagueData } from "../league/types";
+const data = league as unknown as LeagueData;
+
+const toc = [
+  ["format", "Match format"],
+  ["field", "Field and physics"],
+  ["interface", "Observations and actions"],
+  ["fouls", "Fouls (quadruped)"],
+  ["evaluation", "Evaluation"],
+  ["rating", "Rating"],
+  ["fair-play", "Fair play"],
+  ["reproduce", "Reproduce the tables"],
+  ["open-questions", "Open questions"],
+];
+const f2 = (n: number) => n.toFixed(1);
+const geo = (n: number) => {
+  const s = 1.125 * Math.sqrt(n);
+  return { w: 240 * s, h: 135 * s, gmin: 45 * s, gmax: 90 * s };
+};
+const N = ppsForMode(PF_MODE);
+const g = geo(N);
+---
+<Base title="Rules" active="rules" description="Match format for both tracks, the PufferFootball interface, foul proposals built on the Isaac Sim env's contact signals, and how ratings are computed.">
+  <section class="border-b border-line">
+    <div class="container-x py-12">
+      <div class="flex flex-wrap gap-2">
+        <span class="chip !h-auto !whitespace-normal py-1 !border-warn/40 !text-warn">{SITE.discussUrl ? "Draft v0.1 · open for comment" : "Draft v0.1 · comments open with the baseline release"}</span>
+        <span class="chip">Applies to the preview season</span>
+      </div>
+      <h1 class="h-display mt-4 text-5xl sm:text-6xl">Rules</h1>
+      <p class="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
+        Everything that decides a result: the game, what a policy sees and controls, what counts as a foul, and how matches turn into ratings. PufferFootball follows PufferLib's <a class="text-fg underline decoration-accent-strong decoration-2 underline-offset-4" href={SITE.envSource}>soccer.h</a>; port details are under <a class="text-fg underline decoration-accent-strong decoration-2 underline-offset-4" href="#reproduce">Reproduce the tables</a>. The foul rules are a proposal, and we'd like you to argue with them.
+      </p>
+    </div>
+  </section>
+
+  <div class="container-x grid grid-cols-[minmax(0,1fr)] gap-10 pt-10 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <details class="card -mb-4 lg:hidden">
+      <summary class="cursor-pointer px-4 py-3 text-sm font-semibold">On this page</summary>
+      <ul class="flex flex-col border-t border-line px-2 py-2 text-sm">
+        {toc.map(([id, label]) => <li><a href={`#${id}`} class="block rounded-md px-2 py-2 text-muted hover:bg-surface-2 hover:text-fg">{label}</a></li>)}
+      </ul>
+    </details>
+    <nav class="hidden lg:block" aria-label="On this page">
+      <div class="sticky top-20">
+        <p class="eyebrow mb-3">On this page</p>
+        <ul class="flex flex-col gap-0.5 border-l border-line text-sm">
+          {toc.map(([id, label]) => (
+            <li><a href={`#${id}`} data-toc={id} class="-ml-px block border-l border-transparent py-1 pl-3 text-muted hover:border-fg hover:text-fg aria-[current=true]:border-accent aria-[current=true]:font-semibold aria-[current=true]:text-fg">{label}</a></li>
+          ))}
+        </ul>
+      </div>
+    </nav>
+
+    <article class="prose-pitch min-w-0 max-w-3xl">
+      <div class="not-prose card mb-10 grid gap-4 p-5 text-sm sm:grid-cols-3">
+        <div><p class="eyebrow">Format</p><p class="mt-1.5 text-muted">PufferFootball is 11v11 only. First to 2 goals, or the lead after 150 s. One policy controls all eleven players.</p></div>
+        <div><p class="eyebrow">Fouls (quadruped)</p><p class="mt-1.5 text-muted">Built on what the Isaac Sim env already measures: robot-robot contact and non-foot floor contact. Proposed, not yet enforced.</p></div>
+        <div><p class="eyebrow">Ratings</p><p class="mt-1.5 text-muted">Bradley–Terry on the Elo scale, with 95% bootstrap intervals and rank ranges.</p></div>
+      </div>
+      <h2 id="format" class="!mt-0">Match format</h2>
+      <h3>PufferFootball</h3>
+      <ul>
+        <li><strong>Format.</strong> Full sides only: <strong>11v11</strong>, on one ladder. One policy controls all eleven players on its team. Upstream <code>soccer.h</code> ships with five a side; the ladder builds it with <code>PLAYERS_PER_SIDE 11</code> (see the <a href={href("/submit/#get")}>submission guide</a>).</li>
+        <li><strong>Win condition.</strong> First to <strong>2 goals</strong>. If neither team gets there in <strong>3000 ticks</strong> (150 s at 20 Hz), the higher score wins; a level score is a draw.</li>
+        <li><strong>Restarts.</strong> After a goal, players respawn at random mirrored positions in their own halves with random headings, and the ball returns to the centre spot. There is no kickoff possession.</li>
+        <li><strong>Sides.</strong> Slot 0 (red) attacks right, slot 1 (cyan) attacks left. Every pairing plays both sides on the same seed.</li>
+        <li><strong>Walls.</strong> There are no throw-ins: the ball bounces off the boundary (restitution {DEFAULT_PARAMS.restitution}) and players are clamped inside it.</li>
+      </ul>
+      <h3>Quadruped Soccer (Isaac Sim)</h3>
+      <ul>
+        <li><strong>Format.</strong> 2v2: four Unitree Go2 robots. One shared policy drives every robot from its own 78-float observation, with 12 joint targets per robot.</li>
+        <li><strong>Win condition.</strong> One episode of up to 20 s (1000 ticks at 50 Hz). The first goal wins. Time-up, or the ball or a robot leaving the pitch, is a draw.</li>
+        <li><strong>Starts.</strong> Episodes start from curriculum (ADR) positions or across the whole field, with either team attacking.</li>
+        <li><strong>Details.</strong> Pitch, rates and spaces are on the <a href={href("/quadruped/#spec")}>Quadruped Soccer page</a>.</li>
+      </ul>
+
+      <h2 id="field">Field and physics (PufferFootball)</h2>
+      <p>soccer.h sizes the field from the team size so density stays constant: both sides are scaled by <code>1.125 · √N</code> for N players per side, which is {(1.125 * Math.sqrt(N)).toFixed(2)} at eleven a side. Goal mouths span the middle third of each end line.</p>
+      <div class="not-prose overflow-x-auto">
+        <table class="table-pitch card !border-separate overflow-hidden text-sm">
+          <thead><tr><th></th><th class="text-right">11v11</th></tr></thead>
+          <tbody>
+            <tr><td>Field (units)</td><td class="text-right font-mono tabular">{f2(g.w)} × {f2(g.h)}</td></tr>
+            <tr><td>Goal mouth (y)</td><td class="text-right font-mono tabular">{f2(g.gmin)}–{f2(g.gmax)}</td></tr>
+            <tr><td>Player radius, mass</td><td class="text-right font-mono tabular">{PLAYER_RADIUS}, {PLAYER_MASS}</td></tr>
+            <tr><td>Ball radius, mass</td><td class="text-right font-mono tabular">{BALL_RADIUS}, {BALL_MASS}</td></tr>
+            <tr><td>Speed range</td><td class="text-right font-mono tabular">{MIN_SPEED} to {MAX_SPEED} /s</td></tr>
+            <tr><td>Accel, turn rate</td><td class="text-right font-mono tabular">{DEFAULT_PARAMS.accel} /s², {DEFAULT_PARAMS.turnRate} rad/s</td></tr>
+            <tr><td>Friction (player, ball)</td><td class="text-right font-mono tabular">{DEFAULT_PARAMS.playerFriction}, {DEFAULT_PARAMS.ballFriction}</td></tr>
+            <tr><td>Tick</td><td class="text-right font-mono tabular">dt = {DEFAULT_PARAMS.dt} s, frameskip 1</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Players are unicycles. Each tick, heading changes by <code>steer · turn_rate · (0.25 + 0.75·|v|/v_max) · dt</code>, so a player turns four times faster at full speed than from standstill. Speed changes by <code>throttle · accel · dt</code> and then decays with friction. All bodies are circles with elastic impulse collisions. The ball has no kick action: you move it by running into it, and its speed is capped at {MAX_SPEED * 2} /s.</p>
+
+      <h2 id="interface">Observations and actions (PufferFootball)</h2>
+      <p>Each team is one agent. The observation is a flat vector of <strong>{obsSize(N)} floats</strong> (N = {N}), laid out as in <code>compute_observations()</code>. Positions are normalised to [−1, 1] and velocities are divided by v_max. Slot 1's view is rotated 180°, so every policy sees itself attacking +x. The <a href={href("/arena/")}>arena's observation inspector</a> shows the vector live.</p>
+      <div class="not-prose overflow-x-auto">
+        <table class="table-pitch card !border-separate overflow-hidden text-sm">
+          <thead><tr><th>Block</th><th class="text-right">Floats</th><th>Contents</th></tr></thead>
+          <tbody>
+            <tr><td class="font-medium">Ball</td><td class="text-right font-mono">4</td><td class="text-muted">x, y, vx, vy</td></tr>
+            <tr><td class="font-medium">Context</td><td class="text-right font-mono">5</td><td class="text-muted">time fraction, own and opponent goals / 2, own and opponent ball touches / 100</td></tr>
+            <tr><td class="font-medium">Players</td><td class="text-right font-mono">6 × 2N</td><td class="text-muted">own team first, then opponents: x, y, vx, vy, cos h, sin h</td></tr>
+            <tr><td class="font-medium">Relational</td><td class="text-right font-mono">6 × N</td><td class="text-muted">per own player, in its own frame: ball forward, side, distance; goal forward, side, distance (÷ field diagonal)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The action space is <code>MultiDiscrete([3] × {2 * N})</code>: for each of the {N} players, <code>steer ∈ {"{"}0, 1, 2{"}"}</code> (left, straight, right) and <code>throttle ∈ {"{"}0, 1, 2{"}"}</code> (brake and reverse, coast, accelerate). The env's shaped reward (goal ±0.75, ball progress, ±1 for the result) is for training only. The ladder counts results.</p>
+
+      <h2 id="fouls">Fouls (quadruped track)</h2>
+      <p>Two things must not pay off on legged robots: <strong>damaging the other team's robot</strong> and <strong>smashing your own head into the ground</strong>. The quadruped track runs in the project's Isaac Sim env, which already measures both. It charges them in the training reward but doesn't call fouls yet. These proposals turn those measurements into fouls, so calls stay automatic and reproducible.</p>
+
+      <div class="not-prose my-6 grid gap-3">
+        {[
+          {
+            code: "F1", name: "Damaging contact", tone: "#ffd23f", status: "Signal in env · foul proposed",
+            what: "Ramming, pinning or clinching an opponent.",
+            signal: "Filtered contact sensors on all 19 links report the largest force between each pair of robots, every tick. Teammate and opponent contact are kept apart. Training can charge contact at a rate that doubles with contact time, capped at 1 per second (off by default).",
+            proposal: "Opponent contact that lasts longer than a limit, or a contact force above a damage threshold. Long clinches are the target: in the project's data, touches over 1 s were 13% of touches but 78% of contact time.",
+            penalty: "Open (question 1).",
+          },
+          {
+            code: "F2", name: "Head or body on the floor", tone: "var(--fg-muted)", status: "Signal in env · foul proposed",
+            what: "Going down: a head, knee, hip or the trunk on the ground.",
+            signal: "Tilt past 60°, or a link origin below its height: base 0.12 m, knee 0.03 m, hip and thigh 0.06 m, upper head 0.06 m, lower head 0.04 m. Feet never count. Training charges 1 per touchdown plus 1 per second down.",
+            proposal: "Each touchdown counts against the team. Time down is already a cost, because the robot is out of play.",
+            penalty: "Open (question 1).",
+          },
+          {
+            code: "F3", name: "Safety envelope", tone: "var(--fg-subtle)", status: "Proposed",
+            what: "Driving the hardware past what it can survive.",
+            signal: "Joint torques and velocities are available from Isaac Lab, but not used for this yet.",
+            proposal: "Joint torque above 90% of its limit for more than 100 ms, or a joint velocity limit hit.",
+            penalty: "Warning first, then as F1.",
+          },
+        ].map((f) => (
+          <div class="card overflow-hidden">
+            <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+              <span class="h-4 w-3 rounded-[3px]" style={`background:${f.tone}`} aria-hidden="true"></span>
+              <span class="font-mono text-xs font-semibold text-subtle">{f.code}</span>
+              <h3 class="!m-0 font-semibold text-fg !text-base">{f.name}</h3>
+              <span class="chip ml-auto !h-auto !whitespace-normal py-0.5 !text-[0.65rem]">{f.status}</span>
+            </div>
+            <dl class="grid gap-x-6 gap-y-2.5 px-4 py-4 text-sm sm:grid-cols-[7.5rem_1fr]">
+              <dt class="text-subtle">What</dt><dd class="text-fg">{f.what}</dd>
+              <dt class="text-subtle">Measured by</dt><dd class="text-muted">{f.signal}</dd>
+              <dt class="text-subtle">Proposed foul</dt><dd class="text-muted">{f.proposal}</dd>
+              <dt class="text-subtle">Penalty</dt><dd class="text-muted">{f.penalty}</dd>
+            </dl>
+          </div>
+        ))}
+      </div>
+      <p>Being knocked down by an opponent is not a foul for the robot that falls. The env's separate <code>falls</code> counter fires on any base-link force above 1 N, which also catches bumps from the ball, so the floor-contact rule above is the better signal. The <a href={href("/quadruped/")}>recorded matches</a> show floor contact and ball touches for every robot.</p>
+
+      <h2 id="evaluation">Evaluation</h2>
+      <ul>
+        <li><strong>Rounds.</strong> In each eval round, every pair of active entries plays {data.gamesPerPairPerRound / 2} seeds, each from both sides, so {data.gamesPerPairPerRound} games. Playing each seed from both sides balances any left/right advantage. The bootstrap treats each seed's two games as one unit.</li>
+        <li><strong>Seeds.</strong> Each seed is a hash of board, round and pairing. Every rated match can be re-simulated, and the <a href={href("/replay/?board=pufferfootball-11v11")}>replay viewer</a> does exactly that and checks the result.</li>
+        <li><strong>New entries</strong> join at the next round and play everyone from then on. Earlier rounds are not replayed for them.</li>
+        <li><strong>Proposed limits for submissions:</strong> CPU inference within 2 ms per tick per team, no network access, and no state carried between matches. Recurrent state resets at kickoff.</li>
+      </ul>
+
+      <h2 id="rating">Rating</h2>
+      <p>Ratings are the <strong>maximum-likelihood strengths of a Bradley–Terry model</strong>, fitted with Hunter's MM algorithm on every rated match of the board. A draw counts as half a win. A weak prior, two virtual draws against a fixed reference, keeps winless or unbeaten entries finite. Strengths are reported on the Elo scale (<code>400 · log10 p</code>) and centred so that <strong>the founding house bots average 1500</strong>: the seven bots present since round 1, excluding Random. Centring on a group rather than pinning one entry keeps that entry's own uncertainty out of everyone else's interval.</p>
+      <ul>
+        <li><strong>Why not running Elo?</strong> Sequential Elo depends on match order and on K. The fit uses every match at once, so re-running a season gives the same table, and a team's rating doesn't depend on when it happened to play the strong teams.</li>
+        <li><strong>Intervals.</strong> The range under each rating is a 95% percentile bootstrap. The two side-swapped games of a pairing share a seed, so they are resampled together as one unit; the whole board is resampled 300 times and refitted. Each interval describes the uncertainty in that one rating.</li>
+        <li><strong>Is the leader really ahead?</strong> Two overlapping intervals don't settle that question, because the ratings are fitted jointly. The board headline uses the interval of the <em>gap</em> between first and second, computed from the same refits, plus the share of refits in which the leader stays ahead.</li>
+        <li><strong>History.</strong> The chart refits on all matches up to each round. Early points move more because they rest on fewer games.</li>
+        <li><strong>Rank.</strong> Rank is a range: from 1 plus the number of teams clearly ahead, to the field size minus the number clearly behind. "Clearly" means the 95% bootstrap interval of the rating gap excludes zero. "1–6" means the data can't yet rule out any position from first to sixth. Tables are ordered by rating.</li>
+        <li><strong>Provisional.</strong> Entries with fewer than 30 rated games are flagged.</li>
+        <li><strong>Prediction.</strong> Ratings imply an expected score of <code>1 / (1 + 10^((R_b − R_a)/400))</code>. The head-to-head views show this beside what actually happened.</li>
+      </ul>
+
+      <h2 id="reproduce">Reproduce the tables</h2>
+      <p>The browser engine is a TypeScript port of <a href={SITE.envSource}>soccer.h at {SITE.envCommit}</a>, built with <code>PLAYERS_PER_SIDE 11</code>. Physics, observation layout, scoring and timeout are the same, and so is the spawn fallback: its table lists five positions, so C zero-fills the entries for players six to eleven, and the port does the same. Spawns use a seeded Mulberry32 generator instead of <code>rand_r</code>, and trig uses fixed polynomials, so a seed replays identically in every browser but doesn't reproduce a native PufferLib run.</p>
+      <p>Everything on the leaderboard comes from one deterministic generator. This build's data is version <code>{data.sourceHash}</code>, a hash of the simulator, the house bots, the rating code and the generator. {data.gamesPerPairPerRound} games per pairing per round, {data.rounds} rounds.</p>
+      <ul>
+        <li><a href={href("/source/build-league.mjs")} download>build-league.mjs</a> re-plays every match and refits every rating. Run <code>node build-league.mjs --out ./data</code>; it takes a couple of minutes, reports the same version hash, and writes the same standings.</li>
+        <li><a href={href("/source/run-match.mjs")} download>run-match.mjs</a> re-plays a single match from its seed.</li>
+        <li>Each board's match records are downloadable as JSON from its page.</li>
+      </ul>
+
+      <h2 id="fair-play">Fair play</h2>
+      <ul>
+        <li>If you find a simulator exploit, report it. Don't farm it. We'll fix the env, and results that relied on the exploit may be re-run.</li>
+        <li>One active entry per team per board. A new version replaces the old one, and the old version's matches stay in the record.</li>
+        <li>House bots are scripted controllers that use only what the observation contains. Each team page shows its source, and they're there to be beaten.</li>
+      </ul>
+
+      <h2 id="open-questions">Open questions</h2>
+      <p>These are the decisions we'd most like input on before v1:</p>
+      <ol>
+        <li>What should a quadruped foul cost? Options: a free kick, a time-out for the robot, scoring a fouled match as a partial loss, or a direct rating penalty.</li>
+        <li>Where is the line for "damaging" contact: a contact-time limit, a force threshold from the filtered sensors, or both? Should it depend on which links collide?</li>
+        <li>Should the quadruped ladder be 2v2 only until the env supports more robots? The Isaac Sim env is built for four.</li>
+        <li>Which control interface should quadruped entries use: the env's position control (standing pose + 0.25·a) or velocity control (6 rad/s per unit), or both as separate ladders?</li>
+      </ol>
+      {SITE.discussUrl ? <p><a href={SITE.discussUrl}>Comment on the rules ↗</a></p> : <p>A public comment thread opens with the submission repo, alongside the baseline release.</p>}
+    </article>
+  </div>
+  <script>
+    const links = new Map([...document.querySelectorAll<HTMLAnchorElement>("[data-toc]")].map((a) => [a.dataset.toc!, a]));
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          links.forEach((a, id) => a.setAttribute("aria-current", String(id === e.target.id)));
+        }
+      },
+      { rootMargin: "-20% 0px -70% 0px" },
+    );
+    links.forEach((_, id) => { const el = document.getElementById(id); if (el) io.observe(el); });
+  </script>
+</Base>

@@ -1,0 +1,909 @@
+import { useCallback, useEffect, useState } from "react";
+
+type TrackId = "puffer-grf" | "puffer-ocean" | "quadruped";
+type TabId = "run" | "diff" | "queue";
+type RunMode = "pair" | "vs-field" | "round-robin";
+
+interface PolicyItem {
+  id: string;
+  track: TrackId;
+  name: string;
+  authors: string[];
+  kind: "baseline" | "submission";
+  policyFormat: string;
+  controlArm: string | null;
+  validationStatus: string;
+  createdAt: string;
+}
+
+interface ComparisonItem {
+  id: string;
+  batchId: string | null;
+  track: TrackId;
+  policyAId: string;
+  policyBId: string;
+  policyAName: string;
+  policyBName: string;
+  runner: string;
+  status: "queued" | "running" | "completed" | "failed";
+  modalCallId: string | null;
+  episodes: number;
+  seed: number;
+  swapSides: boolean;
+  winsA: number;
+  draws: number;
+  winsB: number;
+  goalsA: number;
+  goalsB: number;
+  scoreA: number | null;
+  details: any;
+  logs: string | null;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+interface H2HResponse {
+  track: TrackId;
+  policyA: any;
+  policyB: any;
+  eloDiff: number | null;
+  expectedWinProb: number | null;
+  direct: {
+    matchRows: number;
+    episodes: number;
+    scoreA: number | null;
+    winsA: number;
+    draws: number;
+    winsB: number;
+    asRed: { games: number; score: number | null };
+    asBlue: { games: number; score: number | null };
+  };
+  byCondition: { condition: string; games: number; scoreA: number; winsA: number; draws: number; winsB: number }[];
+  recentMatches: {
+    id: string;
+    seed: number | null;
+    condition: string | null;
+    sideA: "red" | "blue";
+    goalsA: number;
+    goalsB: number;
+    scoreA: number;
+    weight: number;
+    ticks: number | null;
+    replayUrl: string | null;
+    createdAt: string;
+  }[];
+}
+
+const TRACKS: { id: TrackId; label: string; defaultEpisodes: number; conditions: string[] }[] = [
+  { id: "puffer-ocean", label: "PufferFootball · Ocean 2D", defaultEpisodes: 16, conditions: ["11v11"] },
+  {
+    id: "puffer-grf",
+    label: "PufferFootball · GRF 11v11",
+    defaultEpisodes: 32,
+    conditions: ["adr:difficulty:0.25", "adr:difficulty:0.5", "adr:difficulty:1.0", "adr:full"],
+  },
+  {
+    id: "quadruped",
+    label: "Quadruped · Go2 2v2",
+    defaultEpisodes: 256,
+    conditions: ["d0.25", "d0.5", "d1", "field"],
+  },
+];
+
+export default function CompareApp() {
+  const [track, setTrack] = useState<TrackId>("puffer-ocean");
+  const [tab, setTab] = useState<TabId>("run");
+  const [runMode, setRunMode] = useState<RunMode>("pair");
+
+  const [policies, setPolicies] = useState<PolicyItem[]>([]);
+  const [eloMap, setEloMap] = useState<Record<string, number>>({});
+  const [comparisons, setComparisons] = useState<ComparisonItem[]>([]);
+  const [modalStatus, setModalStatus] = useState<{ configured: boolean; reachable: boolean; error?: string } | null>(null);
+
+  const [policyA, setPolicyA] = useState("");
+  const [policyB, setPolicyB] = useState("");
+  const [selectedMulti, setSelectedMulti] = useState<string[]>([]);
+  const [episodes, setEpisodes] = useState(16);
+  const [seed, setSeed] = useState(2026);
+  const [swapSides, setSwapSides] = useState(true);
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(["11v11"]);
+
+  const [launching, setLaunching] = useState(false);
+  const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const [h2h, setH2h] = useState<H2HResponse | null>(null);
+  const [loadingH2h, setLoadingH2h] = useState(false);
+
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  const trackMeta = TRACKS.find((t) => t.id === track)!;
+
+  const loadData = useCallback(async (t: TrackId) => {
+    try {
+      const [polRes, lbRes, cmpRes] = await Promise.all([
+        fetch(`/api/policies?track=${t}`).then((r) => r.json()),
+        fetch(`/api/leaderboard?track=${t}`).then((r) => r.json()),
+        fetch(`/api/comparisons?track=${t}&limit=50`).then((r) => r.json()),
+      ]);
+      const pols: PolicyItem[] = polRes.policies || [];
+      setPolicies(pols);
+      const map: Record<string, number> = {};
+      for (const s of lbRes.standings || []) map[s.id] = s.elo;
+      setEloMap(map);
+      setComparisons(cmpRes.comparisons || []);
+
+      setPolicyA((prev) => (pols.some((p) => p.id === prev) ? prev : pols[0]?.id || ""));
+      setPolicyB((prev) => (pols.some((p) => p.id === prev) ? prev : pols[1]?.id || pols[0]?.id || ""));
+      setSelectedMulti((prev) => {
+        const valid = prev.filter((id) => pols.some((p) => p.id === id));
+        return valid.length >= 2 ? valid : pols.slice(0, Math.min(4, pols.length)).map((p) => p.id);
+      });
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const qTrack = params.get("track") as TrackId | null;
+    const qA = params.get("a");
+    const qB = params.get("b");
+    const qTab = params.get("tab") as TabId | null;
+
+    const initialTrack = qTrack && TRACKS.some((t) => t.id === qTrack) ? qTrack : "puffer-ocean";
+    const meta = TRACKS.find((t) => t.id === initialTrack)!;
+    setTrack(initialTrack);
+    setEpisodes(meta.defaultEpisodes);
+    setSelectedConditions(meta.conditions.slice(0, 2));
+    if (qA) setPolicyA(qA);
+    if (qB) setPolicyB(qB);
+    if (qTab && ["run", "diff", "queue"].includes(qTab)) setTab(qTab);
+
+    fetch("/api/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setModalStatus(d?.modal || null))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadData(track);
+  }, [track, loadData]);
+
+  // Auto-poll when any comparison is running
+  useEffect(() => {
+    const hasRunning = comparisons.some((c) => c.status === "running" || c.status === "queued");
+    if (!hasRunning) return;
+    const timer = setInterval(() => loadData(track), 4000);
+    return () => clearInterval(timer);
+  }, [comparisons, track, loadData]);
+
+  // Load side-by-side H2H whenever Diff tab is active and policyA/policyB selected
+  const loadH2h = useCallback(async () => {
+    if (!policyA || !policyB || policyA === policyB) {
+      setH2h(null);
+      return;
+    }
+    setLoadingH2h(true);
+    try {
+      const res = await fetch(
+        `/api/compare/head-to-head?track=${track}&a=${encodeURIComponent(policyA)}&b=${encodeURIComponent(policyB)}`,
+      );
+      if (res.ok) setH2h(await res.json());
+    } finally {
+      setLoadingH2h(false);
+    }
+  }, [track, policyA, policyB]);
+
+  useEffect(() => {
+    if (tab === "diff") loadH2h();
+  }, [tab, loadH2h]);
+
+  const handleTrackSwitch = (next: TrackId) => {
+    const meta = TRACKS.find((t) => t.id === next)!;
+    setTrack(next);
+    setEpisodes(meta.defaultEpisodes);
+    setSelectedConditions(meta.conditions.slice(0, 2));
+    setBanner(null);
+  };
+
+  const toggleCondition = (cond: string) => {
+    setSelectedConditions((prev) =>
+      prev.includes(cond) ? (prev.length > 1 ? prev.filter((c) => c !== cond) : prev) : [...prev, cond],
+    );
+  };
+
+  const toggleMulti = (id: string) => {
+    setSelectedMulti((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const runComparison = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setBanner(null);
+    setLaunching(true);
+    try {
+      const payload: any = {
+        track,
+        mode: runMode,
+        episodes,
+        seed,
+        swapSides,
+        conditions: selectedConditions,
+      };
+      if (runMode === "pair") {
+        payload.policyAId = policyA;
+        payload.policyBId = policyB;
+      } else if (runMode === "vs-field") {
+        payload.policyAId = policyA;
+      } else {
+        payload.policyIds = selectedMulti;
+      }
+
+      const res = await fetch("/api/comparisons", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ kind: "err", text: data.error || `Request failed (${res.status})` });
+      } else {
+        const doneCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "completed").length;
+        const failCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "failed").length;
+        const runCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "running").length;
+        setBanner({
+          kind: failCount > 0 && doneCount === 0 && runCount === 0 ? "err" : "ok",
+          text:
+            failCount > 0 && doneCount === 0 && runCount === 0
+              ? data.comparisons[0]?.error || "Comparison failed"
+              : `Launched ${data.count} comparison job(s): ${doneCount} completed, ${runCount} running on Modal${failCount ? `, ${failCount} failed` : ""}.`,
+        });
+        await loadData(track);
+        if (tab === "diff") await loadH2h();
+      }
+    } catch (err) {
+      setBanner({ kind: "err", text: err instanceof Error ? err.message : "Network error" });
+    } finally {
+      setLaunching(false);
+    }
+  };
+
+  const handleImportJson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importFile) return;
+    setImporting(true);
+    setBanner(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", importFile);
+      const res = await fetch("/api/comparisons/import", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ kind: "err", text: data.error || "Import failed" });
+      } else {
+        setBanner({ kind: "ok", text: data.summary });
+        setImportFile(null);
+        if (data.track && data.track !== track) setTrack(data.track);
+        else await loadData(track);
+      }
+    } catch (err) {
+      setBanner({ kind: "err", text: err instanceof Error ? err.message : "Import error" });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const fmtPolLabel = (p: PolicyItem) =>
+    `${p.name}${eloMap[p.id] != null ? ` (${eloMap[p.id]})` : ""} · ${p.kind === "submission" ? "Submitted" : "Baseline"}`;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Top Track Switcher & Status */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="seg flex-wrap" role="group" aria-label="Track">
+          {TRACKS.map((t) => (
+            <button key={t.id} type="button" aria-pressed={track === t.id} onClick={() => handleTrackSwitch(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="chip">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                track === "puffer-ocean" || modalStatus?.reachable ? "bg-good" : "bg-warn"
+              }`}
+            />
+            {track === "puffer-ocean"
+              ? "Instant deterministic runner"
+              : modalStatus?.reachable
+                ? "Modal cloud worker ready"
+                : "Modal worker waking / check config"}
+          </span>
+          <a href={`/submit/?track=${track}`} className="btn btn-primary h-8 px-3 text-xs">
+            + Submit Policy
+          </a>
+        </div>
+      </div>
+
+      {/* Mode Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-line pb-3">
+        {(
+          [
+            ["run", "Run Comparison / Sweep"],
+            ["diff", "Side-by-Side Policy Diff"],
+            ["queue", `Eval Queue & Import (${comparisons.length})`],
+          ] as [TabId, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+              tab === id ? "bg-surface-2 text-fg ring-1 ring-line-strong" : "text-muted hover:text-fg"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {banner && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            banner.kind === "ok"
+              ? "border-good/40 bg-good/10 text-good"
+              : "border-bad/40 bg-bad/10 text-bad"
+          }`}
+        >
+          {banner.text}
+        </div>
+      )}
+
+      {/* TAB 1: RUN COMPARISON */}
+      {tab === "run" && (
+        <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+          <form onSubmit={runComparison} className="card p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="eyebrow">Launch Evaluation</p>
+                <h2 className="h-display mt-1 text-3xl">Compare Policies</h2>
+              </div>
+              <div className="seg" role="group" aria-label="Comparison mode">
+                <button type="button" aria-pressed={runMode === "pair"} onClick={() => setRunMode("pair")}>
+                  1v1
+                </button>
+                <button type="button" aria-pressed={runMode === "vs-field"} onClick={() => setRunMode("vs-field")}>
+                  1 vs Field
+                </button>
+                <button type="button" aria-pressed={runMode === "round-robin"} onClick={() => setRunMode("round-robin")}>
+                  Round Robin
+                </button>
+              </div>
+            </div>
+
+            {policies.length < 2 ? (
+              <div className="mt-5 rounded-xl border border-warn/30 bg-warn/5 p-4 text-sm text-muted">
+                <p>
+                  This track currently has <strong className="text-fg">{policies.length}</strong> registered polic
+                  {policies.length === 1 ? "y" : "ies"}. Upload at least 2 checkpoints on{" "}
+                  <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
+                    /submit/
+                  </a>{" "}
+                  (or import an <code className="font-mono">eval_team.py</code> JSON in the Queue &amp; Import tab) to run head-to-head comparisons.
+                </p>
+              </div>
+            ) : (
+              <>
+                {runMode === "pair" && (
+                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1.5 text-sm">
+                      <span className="flex items-center gap-1.5 font-semibold text-fg">
+                        <span className="h-2.5 w-2.5 rounded-full bg-red" /> Policy A (Red / Attack)
+                      </span>
+                      <select
+                        value={policyA}
+                        onChange={(e) => setPolicyA(e.target.value)}
+                        className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 text-sm text-fg"
+                      >
+                        {policies.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {fmtPolLabel(p)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-sm">
+                      <span className="flex items-center gap-1.5 font-semibold text-fg">
+                        <span className="h-2.5 w-2.5 rounded-full bg-cyan" /> Policy B (Blue / Defence)
+                      </span>
+                      <select
+                        value={policyB}
+                        onChange={(e) => setPolicyB(e.target.value)}
+                        className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 text-sm text-fg"
+                      >
+                        {policies.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {fmtPolLabel(p)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+
+                {runMode === "vs-field" && (
+                  <div className="mt-5">
+                    <label className="flex flex-col gap-1.5 text-sm">
+                      <span className="font-semibold text-fg">Challenger Policy (plays every other policy in this track)</span>
+                      <select
+                        value={policyA}
+                        onChange={(e) => setPolicyA(e.target.value)}
+                        className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 text-sm text-fg"
+                      >
+                        {policies.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {fmtPolLabel(p)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="mt-2 text-xs text-subtle">
+                      Will schedule {Math.min(12, Math.max(0, policies.length - 1))} pairwise comparison(s) against all other active policies in {trackMeta.label}.
+                    </p>
+                  </div>
+                )}
+
+                {runMode === "round-robin" && (
+                  <div className="mt-5">
+                    <p className="text-sm font-semibold text-fg">
+                      Select 2–8 policies ({selectedMulti.length} selected → {(selectedMulti.length * (selectedMulti.length - 1)) / 2} pairs)
+                    </p>
+                    <div className="mt-2.5 grid max-h-56 gap-2 overflow-y-auto rounded-xl border border-line bg-bg-sunk p-3 sm:grid-cols-2">
+                      {policies.map((p) => {
+                        const checked = selectedMulti.includes(p.id);
+                        return (
+                          <label
+                            key={p.id}
+                            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                              checked ? "border-accent bg-surface" : "border-transparent hover:bg-surface/50"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleMulti(p.id)}
+                              className="accent-[var(--accent)]"
+                            />
+                            <span className="truncate font-medium text-fg">{p.name}</span>
+                            {eloMap[p.id] != null && <span className="ml-auto font-mono text-subtle">{eloMap[p.id]}</span>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Eval Parameters */}
+                <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                  <label className="flex flex-col gap-1.5 text-sm">
+                    <span className="font-semibold text-fg">Episodes / Matches</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={1024}
+                      value={episodes}
+                      onChange={(e) => setEpisodes(Number(e.target.value))}
+                      className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 font-mono text-sm text-fg"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5 text-sm">
+                    <span className="font-semibold text-fg">Random Seed</span>
+                    <input
+                      type="number"
+                      value={seed}
+                      onChange={(e) => setSeed(Number(e.target.value))}
+                      className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 font-mono text-sm text-fg"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 self-end pb-2.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={swapSides}
+                      onChange={(e) => setSwapSides(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                    <span className="font-medium text-fg">Swap sides (fair)</span>
+                  </label>
+                </div>
+
+                {trackMeta.conditions.length > 1 && (
+                  <div className="mt-4">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-subtle">Conditions / Scenes</span>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {trackMeta.conditions.map((cond) => {
+                        const on = selectedConditions.includes(cond);
+                        return (
+                          <button
+                            key={cond}
+                            type="button"
+                            onClick={() => toggleCondition(cond)}
+                            className={`chip cursor-pointer font-mono ${on ? "!border-accent !text-fg" : "opacity-60"}`}
+                          >
+                            {on ? "✓ " : ""}
+                            {cond}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <button type="submit" disabled={launching} className="btn btn-primary h-11 px-6 disabled:opacity-60">
+                    {launching ? "Running..." : "Run Comparison"}
+                  </button>
+                  {runMode === "pair" && policyA && policyB && policyA !== policyB && (
+                    <button type="button" onClick={() => setTab("diff")} className="btn btn-ghost h-11">
+                      Inspect Side-by-Side Diff →
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </form>
+
+          {/* Recent Comparisons Sidebar */}
+          <div className="card flex flex-col p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="h-display text-2xl">Recent Comparisons</h3>
+              <button type="button" onClick={() => loadData(track)} className="text-xs font-semibold text-muted hover:text-fg">
+                Refresh ↻
+              </button>
+            </div>
+            {comparisons.length === 0 ? (
+              <p className="mt-4 text-sm text-muted">No comparisons recorded yet for {trackMeta.label}. Run one on the left to populate the live leaderboard!</p>
+            ) : (
+              <ul className="mt-4 flex flex-col gap-2.5 overflow-y-auto max-h-[28rem]">
+                {comparisons.slice(0, 12).map((c) => (
+                  <li key={c.id} className="rounded-xl border border-line bg-bg-sunk p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-fg truncate">
+                        {c.policyAName} <span className="text-subtle">vs</span> {c.policyBName}
+                      </span>
+                      <span
+                        className={`chip !h-5 !text-[0.65rem] ${
+                          c.status === "completed"
+                            ? "!text-good"
+                            : c.status === "failed"
+                              ? "!text-bad"
+                              : "!text-warn"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-muted">
+                      <span>
+                        {c.status === "completed"
+                          ? `${c.winsA}W-${c.draws}D-${c.winsB}L · ${Math.round((c.scoreA ?? 0) * 100)}%`
+                          : c.error
+                            ? c.error.slice(0, 90)
+                            : `${c.episodes} eps · ${c.runner}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPolicyA(c.policyAId);
+                          setPolicyB(c.policyBId);
+                          setTab("diff");
+                        }}
+                        className="font-sans text-[0.72rem] font-semibold text-accent-text hover:underline"
+                      >
+                        Diff →
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: SIDE-BY-SIDE POLICY DIFF */}
+      {tab === "diff" && (
+        <div className="flex flex-col gap-6">
+          <div className="card grid gap-4 p-5 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-semibold text-fg">Policy A</span>
+              <select
+                value={policyA}
+                onChange={(e) => setPolicyA(e.target.value)}
+                className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg"
+              >
+                {policies.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {fmtPolLabel(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const tmp = policyA;
+                setPolicyA(policyB);
+                setPolicyB(tmp);
+              }}
+              className="btn btn-ghost h-10 px-3 text-xs"
+              title="Swap sides"
+            >
+              ⇄
+            </button>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-semibold text-fg">Policy B</span>
+              <select
+                value={policyB}
+                onChange={(e) => setPolicyB(e.target.value)}
+                className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg"
+              >
+                {policies.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {fmtPolLabel(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setRunMode("pair");
+                runComparison();
+              }}
+              disabled={launching || !policyA || !policyB || policyA === policyB}
+              className="btn btn-primary h-10 text-xs disabled:opacity-50"
+            >
+              {launching ? "Running..." : "Run Fresh Series"}
+            </button>
+          </div>
+
+          {loadingH2h ? (
+            <div className="card p-8 text-center text-sm text-muted">Computing head-to-head comparison…</div>
+          ) : !h2h ? (
+            <div className="card p-8 text-center text-sm text-muted">Select two distinct policies above to compare them side by side.</div>
+          ) : (
+            <>
+              {/* Scoreboard summary */}
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="card p-5">
+                  <p className="eyebrow">Policy A</p>
+                  <h3 className="h-display mt-1 text-3xl text-red">{h2h.policyA?.name || policyA}</h3>
+                  <p className="mt-2 font-mono text-2xl font-bold tabular">
+                    {h2h.policyA ? `${h2h.policyA.elo} Elo` : "Unrated"}
+                  </p>
+                  {h2h.policyA && (
+                    <p className="text-xs text-subtle font-mono">
+                      95% CI: {h2h.policyA.lo}–{h2h.policyA.hi} · {h2h.policyA.games} eps
+                    </p>
+                  )}
+                </div>
+
+                <div className="card flex flex-col justify-center p-5 text-center">
+                  <p className="eyebrow">Direct Head-to-Head</p>
+                  {h2h.direct.episodes > 0 ? (
+                    <>
+                      <p className="mt-1 font-mono text-3xl font-bold tabular">
+                        {h2h.direct.winsA}–{h2h.direct.draws}–{h2h.direct.winsB}
+                      </p>
+                      <p className="mt-1 text-xs text-muted">
+                        Policy A score share:{" "}
+                        <strong className="font-mono text-fg">{Math.round((h2h.direct.scoreA ?? 0) * 100)}%</strong> across{" "}
+                        {h2h.direct.episodes} episodes
+                      </p>
+                      <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-surface-3">
+                        <div className="bg-red" style={{ width: `${Math.round((h2h.direct.scoreA ?? 0.5) * 100)}%` }} />
+                        <div className="bg-cyan flex-1" />
+                      </div>
+                      <div className="mt-2 flex justify-between font-mono text-[0.7rem] text-subtle">
+                        <span>As Red: {h2h.direct.asRed.score != null ? `${Math.round(h2h.direct.asRed.score * 100)}%` : "—"}</span>
+                        <span>As Blue: {h2h.direct.asBlue.score != null ? `${Math.round(h2h.direct.asBlue.score * 100)}%` : "—"}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm text-muted">No direct matches yet. Click “Run Fresh Series” above!</p>
+                  )}
+                  {h2h.eloDiff != null && (
+                    <p className="mt-2 font-mono text-xs text-subtle">
+                      Elo Δ: {h2h.eloDiff > 0 ? `+${h2h.eloDiff}` : h2h.eloDiff} (expected win{" "}
+                      {Math.round((h2h.expectedWinProb ?? 0.5) * 100)}%)
+                    </p>
+                  )}
+                </div>
+
+                <div className="card p-5 text-right">
+                  <p className="eyebrow">Policy B</p>
+                  <h3 className="h-display mt-1 text-3xl text-cyan">{h2h.policyB?.name || policyB}</h3>
+                  <p className="mt-2 font-mono text-2xl font-bold tabular">
+                    {h2h.policyB ? `${h2h.policyB.elo} Elo` : "Unrated"}
+                  </p>
+                  {h2h.policyB && (
+                    <p className="text-xs text-subtle font-mono">
+                      95% CI: {h2h.policyB.lo}–{h2h.policyB.hi} · {h2h.policyB.games} eps
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Per-condition breakdown */}
+              {h2h.byCondition.length > 0 && (
+                <div className="card overflow-x-auto">
+                  <div className="border-b border-line px-4 py-3">
+                    <h3 className="h-display text-2xl">Breakdown by Condition / Scene</h3>
+                  </div>
+                  <table className="table-pitch">
+                    <thead>
+                      <tr>
+                        <th className="!pl-4">Condition</th>
+                        <th className="text-right">Episodes</th>
+                        <th className="text-right">A Wins</th>
+                        <th className="text-right">Draws</th>
+                        <th className="text-right">B Wins</th>
+                        <th className="text-right !pr-4">A Score %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {h2h.byCondition.map((row) => (
+                        <tr key={row.condition}>
+                          <td className="!pl-4 font-mono text-xs">{row.condition}</td>
+                          <td className="text-right font-mono tabular">{row.games}</td>
+                          <td className="text-right font-mono tabular text-good">{row.winsA}</td>
+                          <td className="text-right font-mono tabular text-muted">{row.draws}</td>
+                          <td className="text-right font-mono tabular text-bad">{row.winsB}</td>
+                          <td className="text-right font-mono font-semibold tabular !pr-4">
+                            {Math.round(row.scoreA * 100)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Direct matches list */}
+              {h2h.recentMatches.length > 0 && (
+                <div className="card overflow-x-auto">
+                  <div className="border-b border-line px-4 py-3">
+                    <h3 className="h-display text-2xl">Recent Direct Matches</h3>
+                  </div>
+                  <table className="table-pitch text-xs">
+                    <thead>
+                      <tr>
+                        <th className="!pl-4">Condition</th>
+                        <th>A Side</th>
+                        <th className="text-right">Score (A–B)</th>
+                        <th className="text-right">Episodes</th>
+                        <th className="text-right">Seed</th>
+                        <th className="text-right !pr-4">Replay</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {h2h.recentMatches.slice(0, 20).map((m) => (
+                        <tr key={m.id}>
+                          <td className="!pl-4 font-mono">{m.condition || "—"}</td>
+                          <td className="uppercase font-mono">{m.sideA}</td>
+                          <td className="text-right font-mono font-semibold tabular">
+                            {m.goalsA} – {m.goalsB}
+                          </td>
+                          <td className="text-right font-mono tabular">{m.weight}</td>
+                          <td className="text-right font-mono text-subtle">{m.seed ?? "—"}</td>
+                          <td className="text-right !pr-4">
+                            {m.replayUrl ? (
+                              <a href={m.replayUrl} className="font-semibold text-accent-text hover:underline">
+                                Watch →
+                              </a>
+                            ) : (
+                              <span className="text-subtle">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: QUEUE & IMPORT */}
+      {tab === "queue" && (
+        <div className="flex flex-col gap-6">
+          {/* Import JSON card */}
+          <form onSubmit={handleImportJson} className="card p-5">
+            <p className="eyebrow">HPC / Local Sync</p>
+            <h3 className="h-display mt-1 text-2xl">Import Eval JSON (eval_team.py or attack_vs_defence.py)</h3>
+            <p className="mt-1.5 text-sm text-muted">
+              Already ran head-to-head evaluations on NYU Torch or a local GPU? Drop the JSON output here to register the checkpoints and update the live Elo ladder immediately.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <input
+                type="file"
+                accept=".json"
+                onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
+              />
+              <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
+                {importing ? "Importing..." : "Import into Leaderboard"}
+              </button>
+            </div>
+          </form>
+
+          {/* Full Queue Table */}
+          <div className="card overflow-x-auto">
+            <div className="flex items-center justify-between border-b border-line px-4 py-3">
+              <h3 className="h-display text-2xl">Evaluation Queue ({trackMeta.label})</h3>
+              <button type="button" onClick={() => loadData(track)} className="btn btn-ghost h-8 px-3 text-xs">
+                Refresh ↻
+              </button>
+            </div>
+            <table className="table-pitch text-xs">
+              <thead>
+                <tr>
+                  <th className="!pl-4">Job</th>
+                  <th>Matchup</th>
+                  <th>Runner</th>
+                  <th>Status</th>
+                  <th className="text-right">Result (A-D-B)</th>
+                  <th className="text-right !pr-4">Score %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comparisons.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-muted">
+                      No comparison jobs yet.
+                    </td>
+                  </tr>
+                ) : (
+                  comparisons.map((c) => (
+                    <tr key={c.id}>
+                      <td className="!pl-4 font-mono text-subtle">{c.id}</td>
+                      <td>
+                        <div className="font-semibold text-fg">
+                          {c.policyAName} <span className="text-subtle">vs</span> {c.policyBName}
+                        </div>
+                        {c.error && <div className="mt-1 font-mono text-[0.7rem] text-bad">{c.error}</div>}
+                        {c.logs && !c.error && <div className="mt-1 font-mono text-[0.7rem] text-subtle">{c.logs}</div>}
+                      </td>
+                      <td className="font-mono">{c.runner}</td>
+                      <td>
+                        <span
+                          className={`chip !h-5 !text-[0.65rem] ${
+                            c.status === "completed"
+                              ? "!text-good"
+                              : c.status === "failed"
+                                ? "!text-bad"
+                                : "!text-warn"
+                          }`}
+                        >
+                          {c.status}
+                        </span>
+                      </td>
+                      <td className="text-right font-mono tabular">
+                        {c.status === "completed" ? `${c.winsA}-${c.draws}-${c.winsB}` : `${c.episodes} eps`}
+                      </td>
+                      <td className="text-right font-mono font-semibold tabular !pr-4">
+                        {c.scoreA != null ? `${Math.round(c.scoreA * 100)}%` : "—"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

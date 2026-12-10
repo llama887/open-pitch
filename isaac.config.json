@@ -1,0 +1,105 @@
+{
+  "recordingsRoot": "C:/Users/mailf",
+  "recordings": [
+    {
+      "file": "go2-videos/pilot9-velocity-it9600-adr.npz",
+      "id": "pilot9-velocity-it9600",
+      "label": "Pilot 9 · velocity control · iteration 9,600",
+      "control": "velocity",
+      "iteration": 9600,
+      "starts": "adr",
+      "pick": {
+        "goals": 4,
+        "draws": 1
+      }
+    },
+    {
+      "file": "go2-2v2-videos/pilot2-velocity-it32500-adr.npz",
+      "id": "pilot2-velocity-it32500",
+      "label": "Pilot 2 · velocity control · iteration 32,500",
+      "control": "velocity",
+      "iteration": 32500,
+      "starts": "adr",
+      "pick": {
+        "goals": 4,
+        "draws": 1
+      }
+    },
+    {
+      "file": "go2-2v2-videos/pilot3-position-it11400-adr.npz",
+      "id": "pilot3-position-it11400",
+      "label": "Pilot 3 · position control · iteration 11,400",
+      "control": "position",
+      "iteration": 11400,
+      "starts": "adr",
+      "pick": {
+        "goals": 4,
+        "draws": 1
+      }
+    },
+    {
+      "file": "go2-videos/pilot8-position-it10000-adr.npz",
+      "id": "pilot8-position-it10000",
+      "label": "Pilot 8 · position control · iteration 10,000",
+      "control": "position",
+      "iteration": 10000,
+      "starts": "adr",
+      "pick": {
+        "goals": 3,
+        "draws": 1
+      }
+    },
+    {
+      "file": "go2-videos/pilot8-velocity-it9400-adr.npz",
+      "id": "pilot8-velocity-it9400",
+      "label": "Pilot 8 · velocity control · iteration 9,400",
+      "control": "velocity",
+      "iteration": 9400,
+      "starts": "adr",
+      "pick": {
+        "goals": 3,
+        "draws": 1
+      }
+    },
+    {
+      "file": "go2-videos/pair1/tune-pair1-trial2-it1272-adr.npz",
+      "id": "pair1-trial2-it1272",
+      "label": "Contact study · trial 2 · iteration 1,272",
+      "iteration": 1272,
+      "starts": "adr",
+      "note": "From the 1% robot-contact tuning study. Recorded with link and robot-contact forces, so falls and opponent contact are measured from sensors.",
+      "pick": {
+        "goals": 0,
+        "draws": 3
+      }
+    },
+    {
+      "file": "go2-videos/diag9/position-policy.npz",
+      "id": "diag9-position-policy",
+      "label": "diag9 · position control",
+      "control": "position",
+      "starts": "adr",
+      "note": "Diagnostic batch of 256 self-play episodes.",
+      "pick": {
+        "goals": 4,
+        "draws": 1
+      }
+    },
+    {
+      "file": "go2-videos/diag9/position-parked.npz",
+      "id": "diag9-position-parked",
+      "label": "diag9 · position control · defenders parked",
+      "control": "position",
+      "starts": "adr",
+      "defenders": "parked",
+      "note": "Defending team holds still (zero action), from record_team.py --defenders parked.",
+      "pick": {
+        "goals": 3,
+        "draws": 0
+      }
+    }
+  ],
+  "evals": {
+    "dir": "isaac-evals"
+  }
+}
