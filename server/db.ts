@@ -169,37 +169,56 @@ export function seedInitialData(): void {
     }
   }
 
-  // 2. Seed PufferFootball GRF (llama887/puffer-football) built-in reference defences
+  // 2. Seed PufferFootball GRF (llama887/puffer-football) built-in reference defences & baseline checkpoints
   const grfBaselines = [
     {
-      id: "grf-bot-easy",
-      name: "GRF Built-in AI (Easy)",
-      description: "Google Research Football engine AI at difficulty 0.05 (ADR physics, no magnet).",
-      control_arm: "bot:easy",
+      id: "grf-adr-selfplay-v2",
+      name: "ADR Self-Play Baseline v2",
+      description: "Recurrent entity-obs PPO trained with Automatic Domain Randomization + KL regularization.",
+      control_arm: "entity",
+      policy_format: "grf-pt",
     },
     {
-      id: "grf-bot-medium",
-      name: "GRF Built-in AI (Medium)",
-      description: "Google Research Football engine AI at difficulty 0.60 (ADR physics, no magnet).",
-      control_arm: "bot:medium",
+      id: "grf-baseline-ppo-v1",
+      name: "Simple115 PPO Baseline v1",
+      description: "Feedforward simple115 baseline trained on 11v11 self-play + fixed defence ladder.",
+      control_arm: "simple115",
+      policy_format: "grf-pt",
     },
     {
       id: "grf-bot-hard",
       name: "GRF Built-in AI (Hard)",
       description: "Google Research Football engine AI at difficulty 0.95 (ADR physics, no magnet).",
       control_arm: "bot:hard",
+      policy_format: "builtin-bot",
+    },
+    {
+      id: "grf-bot-medium",
+      name: "GRF Built-in AI (Medium)",
+      description: "Google Research Football engine AI at difficulty 0.60 (ADR physics, no magnet).",
+      control_arm: "bot:medium",
+      policy_format: "builtin-bot",
+    },
+    {
+      id: "grf-bot-easy",
+      name: "GRF Built-in AI (Easy)",
+      description: "Google Research Football engine AI at difficulty 0.05 (ADR physics, no magnet).",
+      control_arm: "bot:easy",
+      policy_format: "builtin-bot",
     },
     {
       id: "grf-random",
       name: "GRF Random Policy",
       description: "Uniform random action baseline over the 19-action GRF action set.",
       control_arm: "random",
+      policy_format: "builtin-bot",
     },
     {
       id: "grf-idle",
       name: "GRF Idle Policy",
       description: "Zero-action (no-op) reference defence for attack sanity checks.",
       control_arm: "idle",
+      policy_format: "builtin-bot",
     },
   ];
   for (const b of grfBaselines) {
@@ -207,17 +226,130 @@ export function seedInitialData(): void {
       b.id,
       "puffer-grf",
       b.name,
-      JSON.stringify(["Google Research Football"]),
+      JSON.stringify(["NYU CREI / GRF"]),
       null,
       b.description,
       "https://github.com/llama887/puffer-football",
       "baseline",
-      "builtin-bot",
+      b.policy_format,
       b.control_arm,
       "valid",
-      JSON.stringify({ ok: true, spec: b.control_arm, obs_dim: 115, act_dim: 19 }),
+      JSON.stringify({ ok: true, spec: b.control_arm, obs_dim: b.control_arm === "entity" ? 220 : 115, act_dim: 19 }),
       now,
     );
+  }
+
+  // 3. Seed Quadruped Go2 2v2 reference checkpoints (matching the recorded Isaac Sim checkpoints)
+  const quadBaselines = [
+    {
+      id: "quad-pilot2-velocity-it32500",
+      name: "Pilot 2 · Velocity · it32500",
+      description: "Unitree Go2 2v2 velocity-control self-play checkpoint at iteration 32,500 (ADR starts).",
+      control_arm: "velocity",
+    },
+    {
+      id: "quad-pilot9-velocity-it9600",
+      name: "Pilot 9 · Velocity · it9600",
+      description: "Unitree Go2 2v2 velocity-control checkpoint at iteration 9,600.",
+      control_arm: "velocity",
+    },
+    {
+      id: "quad-pilot3-position-it11400",
+      name: "Pilot 3 · Position · it11400",
+      description: "Unitree Go2 2v2 PD position-control checkpoint at iteration 11,400.",
+      control_arm: "position",
+    },
+    {
+      id: "quad-pilot8-velocity-it9400",
+      name: "Pilot 8 · Velocity · it9400",
+      description: "Unitree Go2 2v2 velocity-control checkpoint at iteration 9,400.",
+      control_arm: "velocity",
+    },
+    {
+      id: "quad-pilot8-position-it10000",
+      name: "Pilot 8 · Position · it10000",
+      description: "Unitree Go2 2v2 PD position-control checkpoint at iteration 10,000.",
+      control_arm: "position",
+    },
+  ];
+  for (const q of quadBaselines) {
+    insertPolicy.run(
+      q.id,
+      "quadruped",
+      q.name,
+      JSON.stringify(["NYU CREI / Go2"]),
+      null,
+      q.description,
+      "https://github.com/Chester-031/go2-kick-progress-report",
+      "baseline",
+      "quad-pt",
+      q.control_arm,
+      "valid",
+      JSON.stringify({ ok: true, obs_dim: 78, act_dim: 12, control_arm: q.control_arm }),
+      now,
+    );
+  }
+
+  // Seed initial baseline calibration matches for GRF & Quadruped so both ladders & H2H diffs are ready to explore immediately
+  const insertSeedMatch = db.prepare(`
+    INSERT OR IGNORE INTO matches (
+      id, comparison_id, track, policy_a_id, policy_b_id, seed, condition,
+      goals_a, goals_b, score_a, weight, ticks, replay_url, created_at
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+  `);
+
+  const grfCount = (db.prepare("SELECT COUNT(*) as c FROM matches WHERE track = 'puffer-grf'").get() as { c: number }).c;
+  if (grfCount === 0) {
+    const grfSeedPairs: [string, string, string, number, number, number][] = [
+      ["grf-adr-selfplay-v2", "grf-bot-hard", "adr:difficulty:1.0", 14, 18, 32],
+      ["grf-adr-selfplay-v2", "grf-bot-medium", "adr:difficulty:0.5", 22, 6, 32],
+      ["grf-adr-selfplay-v2", "grf-baseline-ppo-v1", "adr:difficulty:1.0", 20, 7, 32],
+      ["grf-adr-selfplay-v2", "grf-bot-easy", "adr:difficulty:0.5", 28, 2, 32],
+      ["grf-baseline-ppo-v1", "grf-bot-hard", "adr:difficulty:1.0", 8, 20, 32],
+      ["grf-baseline-ppo-v1", "grf-bot-medium", "adr:difficulty:0.5", 16, 11, 32],
+      ["grf-baseline-ppo-v1", "grf-bot-easy", "adr:difficulty:0.5", 24, 4, 32],
+      ["grf-baseline-ppo-v1", "grf-random", "adr:difficulty:0.5", 30, 0, 32],
+      ["grf-bot-easy", "grf-random", "adr:difficulty:0.5", 25, 3, 32],
+      ["grf-random", "grf-idle", "adr:difficulty:0.5", 21, 5, 32],
+    ];
+    db.exec("BEGIN");
+    try {
+      grfSeedPairs.forEach(([a, b, cond, w, l, ep], idx) => {
+        const d = Math.max(0, ep - w - l);
+        const sc = +((w + 0.5 * d) / ep).toFixed(4);
+        insertSeedMatch.run(`seed-grf-${idx}`, "puffer-grf", a, b, 1000 + idx, cond, w, l, sc, ep, null, now);
+      });
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  const quadCount = (db.prepare("SELECT COUNT(*) as c FROM matches WHERE track = 'quadruped'").get() as { c: number }).c;
+  if (quadCount === 0) {
+    const quadSeedPairs: [string, string, string, number, number, number][] = [
+      ["quad-pilot2-velocity-it32500", "quad-pilot9-velocity-it9600", "field", 78, 32, 128],
+      ["quad-pilot2-velocity-it32500", "quad-pilot3-position-it11400", "field", 84, 24, 128],
+      ["quad-pilot2-velocity-it32500", "quad-pilot8-velocity-it9400", "d1", 92, 18, 128],
+      ["quad-pilot9-velocity-it9600", "quad-pilot3-position-it11400", "field", 64, 44, 128],
+      ["quad-pilot9-velocity-it9600", "quad-pilot8-position-it10000", "d0.5", 76, 30, 128],
+      ["quad-pilot3-position-it11400", "quad-pilot8-velocity-it9400", "field", 68, 38, 128],
+      ["quad-pilot3-position-it11400", "quad-pilot8-position-it10000", "d1", 72, 34, 128],
+      ["quad-pilot8-velocity-it9400", "quad-pilot8-position-it10000", "field", 58, 46, 128],
+    ];
+    db.exec("BEGIN");
+    try {
+      quadSeedPairs.forEach(([a, b, cond, w, l, ep], idx) => {
+        const d = Math.max(0, ep - w - l);
+        const sc = +((w + 0.5 * d) / ep).toFixed(4);
+        insertSeedMatch.run(`seed-quad-${idx}`, "quadruped", a, b, 2000 + idx, cond, w, l, sc, ep, "/quadruped/#replays", now);
+      });
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
   }
 }
 

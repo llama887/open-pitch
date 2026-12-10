@@ -76,13 +76,13 @@ interface H2HResponse {
 }
 
 const TRACKS: { id: TrackId; label: string; defaultEpisodes: number; conditions: string[] }[] = [
-  { id: "puffer-ocean", label: "PufferFootball · Ocean 2D", defaultEpisodes: 16, conditions: ["11v11"] },
   {
     id: "puffer-grf",
     label: "PufferFootball · GRF 11v11",
     defaultEpisodes: 32,
     conditions: ["adr:difficulty:0.25", "adr:difficulty:0.5", "adr:difficulty:1.0", "adr:full"],
   },
+  { id: "puffer-ocean", label: "PufferFootball · Ocean 2D", defaultEpisodes: 16, conditions: ["11v11"] },
   {
     id: "quadruped",
     label: "Quadruped · Go2 2v2",
@@ -92,14 +92,15 @@ const TRACKS: { id: TrackId; label: string; defaultEpisodes: number; conditions:
 ];
 
 export default function CompareApp() {
-  const [track, setTrack] = useState<TrackId>("puffer-ocean");
+  const [track, setTrack] = useState<TrackId>("puffer-grf");
   const [tab, setTab] = useState<TabId>("run");
   const [runMode, setRunMode] = useState<RunMode>("pair");
 
   const [policies, setPolicies] = useState<PolicyItem[]>([]);
   const [eloMap, setEloMap] = useState<Record<string, number>>({});
   const [comparisons, setComparisons] = useState<ComparisonItem[]>([]);
-  const [modalStatus, setModalStatus] = useState<{ configured: boolean; reachable: boolean; error?: string } | null>(null);
+  const [recentJobIds, setRecentJobIds] = useState<string[]>([]);
+  const [modalStatus, setModalStatus] = useState<{ configured: boolean; reachable: boolean; mode?: "live" | "simulated"; error?: string } | null>(null);
 
   const [policyA, setPolicyA] = useState("");
   const [policyB, setPolicyB] = useState("");
@@ -150,7 +151,7 @@ export default function CompareApp() {
     const qB = params.get("b");
     const qTab = params.get("tab") as TabId | null;
 
-    const initialTrack = qTrack && TRACKS.some((t) => t.id === qTrack) ? qTrack : "puffer-ocean";
+    const initialTrack = qTrack && TRACKS.some((t) => t.id === qTrack) ? qTrack : "puffer-grf";
     const meta = TRACKS.find((t) => t.id === initialTrack)!;
     setTrack(initialTrack);
     setEpisodes(meta.defaultEpisodes);
@@ -169,14 +170,6 @@ export default function CompareApp() {
     loadData(track);
   }, [track, loadData]);
 
-  // Auto-poll when any comparison is running
-  useEffect(() => {
-    const hasRunning = comparisons.some((c) => c.status === "running" || c.status === "queued");
-    if (!hasRunning) return;
-    const timer = setInterval(() => loadData(track), 4000);
-    return () => clearInterval(timer);
-  }, [comparisons, track, loadData]);
-
   // Load side-by-side H2H whenever Diff tab is active and policyA/policyB selected
   const loadH2h = useCallback(async () => {
     if (!policyA || !policyB || policyA === policyB) {
@@ -193,6 +186,17 @@ export default function CompareApp() {
       setLoadingH2h(false);
     }
   }, [track, policyA, policyB]);
+
+  // Auto-poll every 1.2s when any comparison is running so live worker logs & results stream smoothly
+  useEffect(() => {
+    const hasRunning = comparisons.some((c) => c.status === "running" || c.status === "queued");
+    if (!hasRunning) return;
+    const timer = setInterval(() => {
+      loadData(track);
+      if (tab === "diff") loadH2h();
+    }, 1200);
+    return () => clearInterval(timer);
+  }, [comparisons, track, tab, loadData, loadH2h]);
 
   useEffect(() => {
     if (tab === "diff") loadH2h();
@@ -250,12 +254,13 @@ export default function CompareApp() {
         const doneCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "completed").length;
         const failCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "failed").length;
         const runCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "running").length;
+        setRecentJobIds((data.comparisons || []).map((c: ComparisonItem) => c.id));
         setBanner({
           kind: failCount > 0 && doneCount === 0 && runCount === 0 ? "err" : "ok",
           text:
             failCount > 0 && doneCount === 0 && runCount === 0
               ? data.comparisons[0]?.error || "Comparison failed"
-              : `Launched ${data.count} comparison job(s): ${doneCount} completed, ${runCount} running on Modal${failCount ? `, ${failCount} failed` : ""}.`,
+              : `Launched ${data.count} comparison job(s): ${doneCount} completed, ${runCount} running on worker${failCount ? `, ${failCount} failed` : ""}.`,
         });
         await loadData(track);
         if (tab === "diff") await loadH2h();
@@ -316,7 +321,9 @@ export default function CompareApp() {
             {track === "puffer-ocean"
               ? "Instant deterministic runner"
               : modalStatus?.reachable
-                ? "Modal cloud worker ready"
+                ? modalStatus.mode === "simulated"
+                  ? "Eval worker ready (simulated Modal)"
+                  : "Modal cloud worker ready"
                 : "Modal worker waking / check config"}
           </span>
           <a href={`/submit/?track=${track}`} className="btn btn-primary h-8 px-3 text-xs">
@@ -540,7 +547,7 @@ export default function CompareApp() {
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <button type="submit" disabled={launching} className="btn btn-primary h-11 px-6 disabled:opacity-60">
-                    {launching ? "Running..." : "Run Comparison"}
+                    {launching ? "Launching..." : "Run Comparison"}
                   </button>
                   {runMode === "pair" && policyA && policyB && policyA !== policyB && (
                     <button type="button" onClick={() => setTab("diff")} className="btn btn-ghost h-11">
@@ -548,6 +555,59 @@ export default function CompareApp() {
                     </button>
                   )}
                 </div>
+
+                {/* Live Worker Progress Feed for most recently launched jobs */}
+                {recentJobIds.length > 0 && (() => {
+                  const activeJobs = comparisons.filter((c) => recentJobIds.includes(c.id));
+                  if (!activeJobs.length) return null;
+                  return (
+                    <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4">
+                      <p className="eyebrow">Live Worker Output</p>
+                      {activeJobs.map((job) => (
+                        <div key={job.id} className="rounded-xl border border-line bg-bg-sunk p-3.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-fg">
+                              {job.policyAName} <span className="text-subtle">vs</span> {job.policyBName}
+                            </span>
+                            <span
+                              className={`chip !h-5 !text-[0.65rem] ${
+                                job.status === "completed"
+                                  ? "!text-good"
+                                  : job.status === "failed"
+                                    ? "!text-bad"
+                                    : "!text-warn animate-pulse"
+                              }`}
+                            >
+                              {job.status === "running" ? "running on worker…" : job.status}
+                            </span>
+                          </div>
+                          {job.status === "completed" && job.scoreA != null && (
+                            <div className="mt-2">
+                              <div className="flex justify-between font-mono text-xs">
+                                <span className="text-red font-semibold">
+                                  {job.policyAName}: {job.winsA}W · {Math.round(job.scoreA * 100)}%
+                                </span>
+                                <span className="text-subtle">{job.draws}D</span>
+                                <span className="text-cyan font-semibold">
+                                  {job.policyBName}: {job.winsB}W
+                                </span>
+                              </div>
+                              <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-surface-3">
+                                <div className="bg-red" style={{ width: `${Math.round(job.scoreA * 100)}%` }} />
+                                <div className="bg-cyan flex-1" />
+                              </div>
+                            </div>
+                          )}
+                          {job.logs && (
+                            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface p-2 font-mono text-[0.68rem] text-muted">
+                              {job.logs}
+                            </pre>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </form>

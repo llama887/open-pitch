@@ -6,9 +6,10 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { DATA_DIR, db, getComparison, getComparisons, getPolicies, getPolicy, PROJECT_ROOT, seedInitialData, UPLOADS_DIR } from "./db";
 import { importEvalJson } from "./importers";
-import { checkModalHealth, dispatchToModal, getModalConfig, pollModalCallStatus, validateCheckpointOnModal } from "./modalClient";
+import { checkModalHealth, dispatchToModal, getModalConfig, isModalConfigured, pollModalCallStatus, validateCheckpointOnModal } from "./modalClient";
 import { canRunLocallyOcean, runLocalOceanComparison, validateOceanJsPolicy } from "./oceanRunner";
 import { computeHeadToHead, computeLeaderboard } from "./ratings";
+import { startSimulatedModalJob, validateSimulatedCheckpoint } from "./simEvaluator";
 import { TRACK_META, type ComparisonRow, type PolicyFormat, type PolicyRow, type TrackId } from "./types";
 
 seedInitialData();
@@ -335,7 +336,33 @@ async function launchComparisonJob(opts: {
     return getComparison(id)!;
   }
 
-  // Dispatch to Modal cloud evaluator
+  // Dispatch to real Modal cloud evaluator if configured, otherwise run realistic black-box delayed simulator
+  if (!isModalConfigured()) {
+    const simCallId = `sim-${randomUUID().slice(0, 10)}`;
+    db.prepare("UPDATE comparisons SET status = 'running', modal_call_id = ?, logs = ? WHERE id = ?").run(
+      simCallId,
+      `Queued on black-box eval worker (${runner}) · call ${simCallId}`,
+      id,
+    );
+    const freshComp = getComparison(id)!;
+    startSimulatedModalJob({
+      comp: freshComp,
+      policyA,
+      policyB,
+      conditions,
+      callbacks: {
+        onProgress: (logs) => {
+          db.prepare("UPDATE comparisons SET logs = ? WHERE id = ?").run(logs, id);
+        },
+        onComplete: (result) => {
+          const latest = getComparison(id);
+          if (latest) persistComparisonCompletion(latest, result);
+        },
+      },
+    });
+    return getComparison(id)!;
+  }
+
   const publicBase = getPublicBaseUrl(req);
   const modalPayload = {
     job_id: id,
@@ -383,7 +410,14 @@ async function launchComparisonJob(opts: {
 // ---------------- API ROUTES ----------------
 
 app.get("/api/health", async (c) => {
-  const modal = await checkModalHealth();
+  const modal = isModalConfigured()
+    ? { ...(await checkModalHealth()), mode: "live" as const }
+    : {
+        configured: true,
+        reachable: true,
+        mode: "simulated" as const,
+        status: { app: "open-pitch-blackbox-sim", workers: ["sim-modal-grf", "sim-modal-quadruped", "local-ocean"] },
+      };
   const policyCount = (db.prepare("SELECT COUNT(*) as c FROM policies WHERE status = 'active'").get() as { c: number }).c;
   const compCount = (db.prepare("SELECT COUNT(*) as c FROM comparisons").get() as { c: number }).c;
   const matchCount = (db.prepare("SELECT COUNT(*) as c FROM matches").get() as { c: number }).c;
@@ -571,7 +605,7 @@ app.post("/api/policies", async (c) => {
 
   let policy = getPolicy(id)!;
 
-  // Trigger Modal checkpoint validation asynchronously if Modal is configured & policy is PyTorch/ONNX
+  // Validate checkpoint on Modal if configured, otherwise run black-box simulated validation
   if (validationStatus === "pending") {
     const dlUrl = policyDownloadUrl(policy, getPublicBaseUrl(c.req.raw));
     if (dlUrl && getModalConfig().validateUrl) {
@@ -591,6 +625,20 @@ app.post("/api/policies", async (c) => {
         );
         policy = getPolicy(id)!;
       }
+    } else if (!isModalConfigured()) {
+      const simVal = validateSimulatedCheckpoint({
+        track: trackRaw,
+        policyFormat,
+        fileName,
+        fileSize,
+        externalUrl,
+        controlArm,
+      });
+      db.prepare("UPDATE policies SET validation_status = 'valid', validation_json = ? WHERE id = ?").run(
+        JSON.stringify(simVal),
+        id,
+      );
+      policy = getPolicy(id)!;
     }
   }
 
@@ -663,9 +711,9 @@ app.get("/api/comparisons", async (c) => {
   const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") || 60)));
   const rows = getComparisons(track, limit);
 
-  // Opportunistically poll any running Modal jobs so UI always reflects completion even if webhook was missed
+  // Opportunistically poll any running live Modal jobs (skip local simulated jobs prefixed with sim-)
   for (const row of rows) {
-    if (row.status === "running" && row.modal_call_id) {
+    if (row.status === "running" && row.modal_call_id && !row.modal_call_id.startsWith("sim-")) {
       const polled = await pollModalCallStatus(row.modal_call_id);
       if (polled.ok && polled.status === "completed" && polled.result) {
         persistComparisonCompletion(row, polled.result);

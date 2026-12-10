@@ -5,7 +5,7 @@ type TrackId = "puffer-grf" | "puffer-ocean" | "quadruped";
 interface HealthInfo {
   ok: boolean;
   railway?: boolean;
-  modal?: { configured: boolean; reachable: boolean; error?: string };
+  modal?: { configured: boolean; reachable: boolean; mode?: "live" | "simulated"; error?: string };
   counts?: { policies: number; comparisons: number; matches: number };
 }
 
@@ -123,6 +123,59 @@ export default function SubmitApp() {
       .catch(() => {});
   }, []);
 
+  // Live-poll any running placement comparisons in the confirmation card
+  useEffect(() => {
+    if (!result?.comparisons?.some((c) => c.status === "running" || c.status === "queued")) return;
+    const ids = new Set(result.comparisons.map((c) => c.id));
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/comparisons?track=${result.policy.track}&limit=30`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const updated = (data.comparisons || []).filter((c: any) => ids.has(c.id));
+        if (updated.length > 0) {
+          setResult((prev) => (prev ? { ...prev, comparisons: updated } : prev));
+        }
+      } catch {}
+    }, 1200);
+    return () => clearInterval(timer);
+  }, [result]);
+
+  const fillDemoSubmission = () => {
+    const suffix = Math.floor(100 + Math.random() * 900);
+    setSourceMode("file");
+    if (track === "puffer-grf") {
+      setName(`NYU-GRF-Challenger-${suffix}`);
+      setAuthors("Franklin Yiu, Eugene Vinitsky");
+      setControlArm("entity");
+      setDescription("Recurrent PPO self-play with ADR + KL regularization, 500M steps");
+      const dummy = new File([`OPEN_PITCH_DEMO_GRF_CKPT_${suffix}`], `grf_challenger_${suffix}.pt`, {
+        type: "application/octet-stream",
+      });
+      setFile(dummy);
+    } else if (track === "quadruped") {
+      setName(`Go2-Kickers-${suffix}`);
+      setAuthors("NYU CREI Robotics");
+      setControlArm("velocity");
+      setDescription("Unitree Go2 2v2 velocity-control policy, 24k iters, low-contact reward");
+      const dummy = new File([`OPEN_PITCH_DEMO_GO2_CKPT_${suffix}`], `model_iteration_${suffix}00.pt`, {
+        type: "application/octet-stream",
+      });
+      setFile(dummy);
+    } else {
+      setName(`Ocean-Blitz-${suffix}`);
+      setAuthors("Open Pitch Demo");
+      setControlArm("11v11");
+      setDescription("Custom 11v11 Ocean 2D scripted policy (real deterministic runner)");
+      const demoJs = new File([STARTER_JS_POLICY], `ocean_blitz_${suffix}.mjs`, {
+        type: "application/javascript",
+      });
+      setFile(demoJs);
+    }
+    setAutoEval(true);
+    setError(null);
+  };
+
   const handleTrackChange = (next: TrackId) => {
     setTrack(next);
     setControlArm(TRACK_OPTIONS.find((t) => t.id === next)!.defaultControl);
@@ -233,7 +286,9 @@ export default function SubmitApp() {
             />
             Modal Worker:{" "}
             {health?.modal?.reachable
-              ? "Connected"
+              ? health.modal.mode === "simulated"
+                ? "Online (Simulated Black-Box)"
+                : "Connected (Live Modal)"
               : health?.modal?.configured
                 ? `Configured (${health.modal.error || "waking"})`
                 : "Local Ocean runner active"}
@@ -276,11 +331,16 @@ export default function SubmitApp() {
             <p className="eyebrow">Direct Intake</p>
             <h2 className="h-display mt-1 text-3xl">Upload Policy — {trackMeta.label}</h2>
           </div>
-          {track === "puffer-ocean" && (
-            <button type="button" onClick={downloadStarter} className="btn btn-ghost h-9 text-xs">
-              Download starter .mjs policy
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={fillDemoSubmission} className="btn btn-ghost h-9 text-xs">
+              Fill demo policy
             </button>
-          )}
+            {track === "puffer-ocean" && (
+              <button type="button" onClick={downloadStarter} className="btn btn-ghost h-9 text-xs">
+                Download starter .mjs
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -479,17 +539,32 @@ export default function SubmitApp() {
               </p>
               <ul className="mt-2 flex flex-col gap-1.5 text-xs">
                 {result.comparisons.map((cm) => (
-                  <li key={cm.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface px-3 py-2">
-                    <span className="font-mono">
-                      {cm.policyAId} vs {cm.policyBId}
-                    </span>
-                    <span className="font-mono text-muted">
-                      {cm.status === "completed"
-                        ? `${cm.winsA}W-${cm.draws}D-${cm.winsB}L (${Math.round((cm.scoreA ?? 0) * 100)}%)`
-                        : cm.status === "failed"
-                          ? `failed: ${cm.error}`
-                          : `${cm.status} (${cm.runner})`}
-                    </span>
+                  <li key={cm.id} className="flex flex-col gap-1 rounded-lg bg-surface px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-fg">
+                        {cm.policyAName || cm.policyAId} vs {cm.policyBName || cm.policyBId}
+                      </span>
+                      <span
+                        className={`font-mono ${
+                          cm.status === "completed"
+                            ? "text-good"
+                            : cm.status === "failed"
+                              ? "text-bad"
+                              : "text-warn animate-pulse"
+                        }`}
+                      >
+                        {cm.status === "completed"
+                          ? `${cm.winsA}W-${cm.draws}D-${cm.winsB}L (${Math.round((cm.scoreA ?? 0) * 100)}%)`
+                          : cm.status === "failed"
+                            ? `failed: ${cm.error}`
+                            : `running on worker (${cm.runner})…`}
+                      </span>
+                    </div>
+                    {cm.status === "running" && cm.logs && (
+                      <p className="font-mono text-[0.7rem] text-subtle truncate">
+                        {String(cm.logs).split("\n").slice(-1)[0]}
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>
