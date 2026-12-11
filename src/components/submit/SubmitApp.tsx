@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-
-type TrackId = "puffer-grf" | "puffer-ocean" | "quadruped";
+import { COMPETITION_TRACKS, COMPETITION_TRACK_LIST, type CompetitionTrackId } from "../../lib/site";
 
 interface HealthInfo {
   ok: boolean;
@@ -11,7 +10,7 @@ interface HealthInfo {
 
 interface SubmittedPolicy {
   id: string;
-  track: TrackId;
+  track: CompetitionTrackId;
   name: string;
   authors: string[];
   policyFormat: string;
@@ -24,63 +23,75 @@ interface SubmittedPolicy {
   validation: any;
 }
 
-const TRACK_OPTIONS: {
-  id: TrackId;
-  label: string;
-  badge: string;
-  desc: string;
-  accept: string;
-  controlOptions: { value: string; label: string }[];
-  defaultControl: string;
-}[] = [
+const TRACK_DETAILS: Record<
+  CompetitionTrackId,
   {
-    id: "puffer-grf",
-    label: "PufferFootball · GRF 11v11",
-    badge: "Google Research Football",
-    desc: "PyTorch policy snapshot (.pt) from llama887/puffer-football (simple115 or entity obs). Evaluated on Modal against built-in bots & submitted policies.",
-    accept: ".pt,.pth,.onnx",
-    controlOptions: [
-      { value: "entity", label: "Entity observation (ADR self-play)" },
-      { value: "simple115", label: "Simple115 observation" },
+    formats: { value: string; label: string; hint: string }[];
+    defaultFormat: string;
+    placeholderName: string;
+    checklist: string[];
+    cliExt: string;
+  }
+> = {
+  "puffer-grf": {
+    formats: [
+      { value: "entity", label: "Entity observation", hint: "ADR self-play entity encoder → 19 actions" },
+      { value: "simple115", label: "Simple115 observation", hint: "115-float state vector → 19 actions" },
     ],
-    defaultControl: "entity",
-  },
-  {
-    id: "puffer-ocean",
-    label: "PufferFootball · Ocean 2D",
-    badge: "Instant Runner",
-    desc: "PufferLib Ocean soccer.h 11v11 (207 floats -> 22 actions). Upload a JS policy (.mjs/.js) for instant head-to-head matches, or an ONNX/PufferLib checkpoint.",
-    accept: ".mjs,.js,.onnx,.pt,.bin",
-    controlOptions: [{ value: "11v11", label: "11v11 full sides (207 obs -> 22 acts)" }],
-    defaultControl: "11v11",
-  },
-  {
-    id: "quadruped",
-    label: "Quadruped Soccer · Go2 2v2",
-    badge: "Isaac Sim / Modal GPU",
-    desc: "Unitree Go2 2v2 RSL-RL checkpoint (model_iteration_*.pt, 78-float obs -> 12 joint targets). Validated with weights_only=True.",
-    accept: ".pt,.pth",
-    controlOptions: [
-      { value: "position", label: "Position control (PD, Kp 25)" },
-      { value: "velocity", label: "Velocity control (6 rad/s)" },
+    defaultFormat: "entity",
+    placeholderName: "e.g. ExampleLab-GRF-v1",
+    checklist: [
+      "Trained on llama887/puffer-football (Google Research Football 11v11)",
+      "PyTorch checkpoint (.pt / .pth) loadable with load_frozen_policy",
+      "Entity or simple115 observation → 19 discrete GRF actions",
+      "Recurrent state resets cleanly on episode start",
+      "Evaluated on Modal against built-in bots & submitted policies",
     ],
-    defaultControl: "position",
+    cliExt: ".pt",
   },
-];
+  "puffer-ocean": {
+    formats: [
+      { value: "11v11", label: "Ocean 11v11", hint: "207-float obs → 22 discrete actions (steer + throttle)" },
+    ],
+    defaultFormat: "11v11",
+    placeholderName: "e.g. ExampleLab-Ocean-v1",
+    checklist: [
+      "Built for PufferLib 5.0 ocean/soccer with PLAYERS_PER_SIDE 11",
+      "Reads 207-float observation, outputs 22 discrete actions (3 values each)",
+      "JS/ESM policy (.mjs/.js) runs deterministically right on the server",
+      "Under 2 ms per tick on one CPU core, no network access",
+      "Replays deterministically from match seeds",
+    ],
+    cliExt: ".mjs",
+  },
+  quadruped: {
+    formats: [
+      { value: "velocity", label: "Velocity control", hint: "78-float obs → 12 joint velocity targets (6 rad/s)" },
+      { value: "position", label: "Position control", hint: "78-float obs → 12 PD joint targets (Kp 25)" },
+    ],
+    defaultFormat: "velocity",
+    placeholderName: "e.g. ExampleLab-Go2-56k",
+    checklist: [
+      "Unitree Go2 2v2 RSL-RL checkpoint (model_iteration_*.pt)",
+      "Safe to load via torch.load(..., weights_only=True)",
+      "Shared MLP actor mapping 78-float body-frame obs → 12 joint targets at 50 Hz",
+      "Includes adr_state for ADR evaluation conditions",
+      "Or import offline Isaac Sim eval_team.py / xplay JSON on /compare/",
+    ],
+    cliExt: ".pt",
+  },
+};
 
-const STARTER_JS_POLICY = `// Starter PufferFootball Ocean 2D 11v11 policy
-// obs: Float32Array(207) [ball(4), meta(5), 11 teammates(66), 11 opponents(66), 11 player-relative features(66)]
-// out: Int8Array(22) pairs of [steer, throttle] in {-1, 0, 1}
+const STARTER_JS_POLICY = `// Starter Ocean 2D 11v11 policy
+// obs: Float32Array(207) | out: Int8Array(22) pairs of [steer, throttle] in {-1, 0, 1}
 export default function act(obs, out) {
   const N = 11;
   const relOffset = 9 + 6 * 2 * N; // 141
   for (let i = 0; i < N; i++) {
     const base = relOffset + i * 6;
-    const ballFwd = obs[base];     // ball along heading
-    const ballLeft = obs[base + 1]; // ball perpendicular to heading
-    const goalFwd = obs[base + 3];
+    const ballFwd = obs[base];
+    const ballLeft = obs[base + 1];
     const goalLeft = obs[base + 4];
-    // Keeper (player 0) shades toward ball y; outfielders chase ball & drive toward goal
     const steerTarget = i === 0 ? ballLeft : (Math.abs(ballFwd) < 0.08 ? goalLeft : ballLeft);
     out[2 * i] = steerTarget > 0.015 ? 1 : steerTarget < -0.015 ? -1 : 0;
     out[2 * i + 1] = ballFwd > -0.15 ? 1 : 0;
@@ -89,12 +100,12 @@ export default function act(obs, out) {
 `;
 
 export default function SubmitApp() {
-  const [track, setTrack] = useState<TrackId>("puffer-grf");
+  const [track, setTrack] = useState<CompetitionTrackId>("puffer-ocean");
   const [sourceMode, setSourceMode] = useState<"file" | "url">("file");
   const [name, setName] = useState("");
   const [authors, setAuthors] = useState("");
   const [email, setEmail] = useState("");
-  const [controlArm, setControlArm] = useState("entity");
+  const [controlArm, setControlArm] = useState("11v11");
   const [repoUrl, setRepoUrl] = useState("");
   const [description, setDescription] = useState("");
   const [externalUrl, setExternalUrl] = useState("");
@@ -104,18 +115,19 @@ export default function SubmitApp() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ policy: SubmittedPolicy; comparisons: any[] } | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
-  const [origin, setOrigin] = useState("https://your-site.up.railway.app");
+  const [origin, setOrigin] = useState("https://open-pitch-production.up.railway.app");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const trackMeta = TRACK_OPTIONS.find((t) => t.id === track)!;
+  const trackMeta = COMPETITION_TRACKS[track];
+  const detail = TRACK_DETAILS[track];
 
   useEffect(() => {
     setOrigin(window.location.origin);
     const params = new URLSearchParams(window.location.search);
-    const qTrack = params.get("track") as TrackId | null;
-    if (qTrack && TRACK_OPTIONS.some((t) => t.id === qTrack)) {
+    const qTrack = params.get("track") as CompetitionTrackId | null;
+    if (qTrack && qTrack in COMPETITION_TRACKS) {
       setTrack(qTrack);
-      setControlArm(TRACK_OPTIONS.find((t) => t.id === qTrack)!.defaultControl);
+      setControlArm(TRACK_DETAILS[qTrack].defaultFormat);
     }
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
@@ -123,7 +135,6 @@ export default function SubmitApp() {
       .catch(() => {});
   }, []);
 
-  // Live-poll any running placement comparisons in the confirmation card
   useEffect(() => {
     if (!result?.comparisons?.some((c) => c.status === "running" || c.status === "queued")) return;
     const ids = new Set(result.comparisons.map((c) => c.id));
@@ -141,44 +152,9 @@ export default function SubmitApp() {
     return () => clearInterval(timer);
   }, [result]);
 
-  const fillDemoSubmission = () => {
-    const suffix = Math.floor(100 + Math.random() * 900);
-    setSourceMode("file");
-    if (track === "puffer-grf") {
-      setName(`NYU-GRF-Challenger-${suffix}`);
-      setAuthors("Franklin Yiu, Eugene Vinitsky");
-      setControlArm("entity");
-      setDescription("Recurrent PPO self-play with ADR + KL regularization, 500M steps");
-      const dummy = new File([`OPEN_PITCH_DEMO_GRF_CKPT_${suffix}`], `grf_challenger_${suffix}.pt`, {
-        type: "application/octet-stream",
-      });
-      setFile(dummy);
-    } else if (track === "quadruped") {
-      setName(`Go2-Kickers-${suffix}`);
-      setAuthors("NYU CREI Robotics");
-      setControlArm("velocity");
-      setDescription("Unitree Go2 2v2 velocity-control policy, 24k iters, low-contact reward");
-      const dummy = new File([`OPEN_PITCH_DEMO_GO2_CKPT_${suffix}`], `model_iteration_${suffix}00.pt`, {
-        type: "application/octet-stream",
-      });
-      setFile(dummy);
-    } else {
-      setName(`Ocean-Blitz-${suffix}`);
-      setAuthors("Open Pitch Demo");
-      setControlArm("11v11");
-      setDescription("Custom 11v11 Ocean 2D scripted policy (real deterministic runner)");
-      const demoJs = new File([STARTER_JS_POLICY], `ocean_blitz_${suffix}.mjs`, {
-        type: "application/javascript",
-      });
-      setFile(demoJs);
-    }
-    setAutoEval(true);
-    setError(null);
-  };
-
-  const handleTrackChange = (next: TrackId) => {
+  const handleTrackChange = (next: CompetitionTrackId) => {
     setTrack(next);
-    setControlArm(TRACK_OPTIONS.find((t) => t.id === next)!.defaultControl);
+    setControlArm(TRACK_DETAILS[next].defaultFormat);
     setError(null);
   };
 
@@ -192,21 +168,45 @@ export default function SubmitApp() {
     URL.revokeObjectURL(url);
   };
 
+  const fillDemoSubmission = () => {
+    const suffix = Math.floor(100 + Math.random() * 900);
+    setSourceMode("file");
+    setAuthors("Example Lab");
+    if (track === "puffer-grf") {
+      setName(`Demo-GRF-${suffix}`);
+      setControlArm("entity");
+      setDescription("Sample GRF policy submission for testing the upload and comparison flow.");
+      setFile(new File([`OPEN_PITCH_DEMO_GRF_CKPT_${suffix}`], `demo_grf_${suffix}.pt`, { type: "application/octet-stream" }));
+    } else if (track === "quadruped") {
+      setName(`Demo-Go2-${suffix}`);
+      setControlArm("velocity");
+      setDescription("Sample Go2 2v2 velocity checkpoint for testing submission validation.");
+      setFile(new File([`OPEN_PITCH_DEMO_GO2_CKPT_${suffix}`], `model_iteration_${suffix}00.pt`, { type: "application/octet-stream" }));
+    } else {
+      setName(`Demo-Ocean-${suffix}`);
+      setControlArm("11v11");
+      setDescription("Starter 11v11 scripted policy (runs on the real deterministic Ocean engine).");
+      setFile(new File([STARTER_JS_POLICY], `demo_ocean_${suffix}.mjs`, { type: "application/javascript" }));
+    }
+    setAutoEval(true);
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setResult(null);
 
     if (!name.trim()) {
-      setError("Please enter a team or policy name.");
+      setError("Enter a policy name.");
       return;
     }
     if (sourceMode === "file" && !file) {
-      setError("Please select a policy checkpoint file to upload, or switch to Direct URL.");
+      setError("Select a checkpoint file to upload, or switch to Direct URL.");
       return;
     }
     if (sourceMode === "url" && !externalUrl.trim()) {
-      setError("Please paste a direct http(s) URL to your checkpoint.");
+      setError("Paste a direct http(s) URL to your checkpoint.");
       return;
     }
 
@@ -263,336 +263,368 @@ export default function SubmitApp() {
   const curlSnippet = `curl -X POST "${origin}/api/policies" \\
   -F "track=${track}" \\
   -F "name=MyTeam-v1" \\
-  -F "authors=Your Name" \\
+  -F "authors=Your Lab" \\
   -F "controlArm=${controlArm}" \\
   -F "autoEval=true" \\
-  -F "file=@./model_checkpoint${track === "puffer-ocean" ? ".mjs" : ".pt"}"`;
+  -F "file=@./checkpoint${detail.cliExt}"`;
+
+  const evalBadgeText =
+    track === "puffer-ocean"
+      ? "Deterministic engine ready"
+      : health?.modal?.mode === "live" && health?.modal?.reachable
+        ? "Cloud eval ready"
+        : "Preview runner (local)";
+
+  const evalBadgeGood = track === "puffer-ocean" || (health?.modal?.mode === "live" && health?.modal?.reachable);
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Live status bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
-            <span className={`h-2 w-2 rounded-full ${health?.ok ? "bg-good" : "bg-warn"}`} />
-            Submission API {health?.ok ? "Online" : "Checking..."}
-          </span>
-          <span className="text-subtle">·</span>
-          <span className="inline-flex items-center gap-1.5 text-muted">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                health?.modal?.reachable ? "bg-good" : health?.modal?.configured ? "bg-warn" : "bg-subtle"
-              }`}
-            />
-            Modal Worker:{" "}
-            {health?.modal?.reachable
-              ? health.modal.mode === "simulated"
-                ? "Online (Simulated Black-Box)"
-                : "Connected (Live Modal)"
-              : health?.modal?.configured
-                ? `Configured (${health.modal.error || "waking"})`
-                : "Local Ocean runner active"}
-          </span>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        {/* Compact 3-track picker */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Competition track">
+          {COMPETITION_TRACK_LIST.map((id) => {
+            const t = COMPETITION_TRACKS[id];
+            const active = id === track;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => handleTrackChange(id)}
+                className={`card flex flex-col p-3.5 text-left transition-colors ${
+                  active
+                    ? "!border-fg bg-accent/12 ring-2 ring-accent/60 dark:!border-accent dark:bg-accent/10"
+                    : "hover:border-line-strong"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-fg">{t.label}</span>
+                  <span
+                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[0.7rem] font-bold ${
+                      active
+                        ? "border-fg bg-accent text-accent-ink dark:border-accent"
+                        : "border-line-strong text-transparent"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    ✓
+                  </span>
+                </div>
+                <span className="mt-1 text-xs text-muted">{t.fullName}</span>
+              </button>
+            );
+          })}
         </div>
-        {health?.counts && (
-          <span className="font-mono text-subtle tabular">
-            {health.counts.policies} policies · {health.counts.comparisons} comparisons
-          </span>
-        )}
-      </div>
 
-      {/* Track selector cards */}
-      <div className="grid gap-3 md:grid-cols-3">
-        {TRACK_OPTIONS.map((t) => {
-          const active = t.id === track;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => handleTrackChange(t.id)}
-              className={`card flex flex-col p-4 text-left transition-colors ${
-                active ? "!border-accent ring-1 ring-accent/40" : "hover:border-line-strong"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-sm text-fg">{t.label}</span>
+        {/* Streamlined <30s upload form */}
+        <form onSubmit={handleSubmit} className="card min-w-0 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="eyebrow">{trackMeta.family}</p>
+                <span className={`chip !h-5 !text-[0.65rem] ${evalBadgeGood ? "!text-good" : "!text-warn"}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${evalBadgeGood ? "bg-good" : "bg-warn"}`} />
+                  {evalBadgeText}
+                </span>
               </div>
-              <span className="chip mt-2 self-start !text-[0.65rem]">{t.badge}</span>
-              <p className="mt-2.5 text-xs leading-relaxed text-muted">{t.desc}</p>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Main upload form */}
-      <form onSubmit={handleSubmit} className="card p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-          <div>
-            <p className="eyebrow">Direct Intake</p>
-            <h2 className="h-display mt-1 text-3xl">Upload Policy — {trackMeta.label}</h2>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={fillDemoSubmission} className="btn btn-ghost h-9 text-xs">
-              Fill demo policy
-            </button>
-            {track === "puffer-ocean" && (
-              <button type="button" onClick={downloadStarter} className="btn btn-ghost h-9 text-xs">
-                Download starter .mjs
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-semibold text-fg">Team / Policy Name *</span>
-            <input
-              type="text"
-              required
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={track === "quadruped" ? "e.g. Go2-ADR-it24000" : "e.g. NYU-Striker-v3"}
-              className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg placeholder:text-subtle"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-semibold text-fg">Authors</span>
-            <input
-              type="text"
-              value={authors}
-              onChange={(e) => setAuthors(e.target.value)}
-              placeholder="e.g. Franklin Yiu, NYU CREI"
-              className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg placeholder:text-subtle"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-semibold text-fg">Control Arm / Obs Spec</span>
-            <select
-              value={controlArm}
-              onChange={(e) => setControlArm(e.target.value)}
-              className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg"
-            >
-              {trackMeta.controlOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-semibold text-fg">Code / Paper URL (optional)</span>
-            <input
-              type="url"
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="https://github.com/..."
-              className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg placeholder:text-subtle"
-            />
-          </label>
-        </div>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-semibold text-fg">Contact Email (optional)</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@university.edu"
-              className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg placeholder:text-subtle"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-semibold text-fg">Training Notes / Hyperparams</span>
-            <input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. PPO self-play, 500M steps, KL=0.01"
-              className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg placeholder:text-subtle"
-            />
-          </label>
-        </div>
-
-        {/* File vs URL toggle */}
-        <div className="mt-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-fg">Policy Checkpoint *</span>
-            <div className="seg" role="group" aria-label="Checkpoint source">
-              <button
-                type="button"
-                aria-pressed={sourceMode === "file"}
-                onClick={() => setSourceMode("file")}
-              >
-                Upload File
-              </button>
-              <button
-                type="button"
-                aria-pressed={sourceMode === "url"}
-                onClick={() => setSourceMode("url")}
-              >
-                Direct URL (HF / GitHub)
-              </button>
+              <h2 className="h-display mt-1.5 text-3xl">{trackMeta.fullName}</h2>
             </div>
-          </div>
-
-          {sourceMode === "file" ? (
-            <div className="mt-2.5 flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-bg-sunk p-6 text-center">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={trackMeta.accept}
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                className="block w-full max-w-md cursor-pointer text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-accent-ink hover:file:bg-accent-strong"
-              />
-              <p className="mt-2 text-xs text-subtle">
-                Accepted: <code className="font-mono">{trackMeta.accept}</code> · up to 250 MB (use Direct URL for larger checkpoints)
-              </p>
-              {file && (
-                <p className="mt-2 font-mono text-xs text-good">
-                  Selected: {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={fillDemoSubmission} className="btn btn-ghost h-8 px-3 text-xs">
+                Fill demo
+              </button>
+              {track === "puffer-ocean" && (
+                <button type="button" onClick={downloadStarter} className="btn btn-ghost h-8 px-3 text-xs">
+                  Starter .mjs
+                </button>
               )}
             </div>
-          ) : (
-            <div className="mt-2.5">
+          </div>
+
+          <p className="mt-3 text-sm leading-relaxed text-muted">{trackMeta.shortDesc}</p>
+
+          {/* Essential fields first */}
+          <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+            <label className="flex min-w-0 flex-col gap-1.5 text-sm">
+              <span className="font-semibold text-fg">Policy name *</span>
               <input
-                type="url"
-                value={externalUrl}
-                onChange={(e) => setExternalUrl(e.target.value)}
-                placeholder="https://huggingface.co/.../resolve/main/model_iteration_10000.pt"
-                className="w-full rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 font-mono text-sm text-fg placeholder:text-subtle"
+                type="text"
+                required
+                maxLength={80}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={detail.placeholderName}
+                className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70"
               />
-              <p className="mt-1.5 text-xs text-subtle">
-                Modal workers download the checkpoint directly from this URL during validation and head-to-head comparisons.
-              </p>
-            </div>
-          )}
-        </div>
+            </label>
 
-        <label className="mt-5 flex cursor-pointer items-start gap-2.5 text-sm">
-          <input
-            type="checkbox"
-            checked={autoEval}
-            onChange={(e) => setAutoEval(e.target.checked)}
-            className="mt-1 h-4 w-4 accent-[var(--accent)]"
-          />
-          <span className="text-muted">
-            <strong className="font-semibold text-fg">Run placement matches immediately</strong> — automatically queue comparisons against baseline opponents so this policy gets an Elo rating right away.
-          </span>
-        </label>
-
-        {error && (
-          <div className="mt-4 rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">
-            {error}
+            <label className="flex min-w-0 flex-col gap-1.5 text-sm">
+              <span className="font-semibold text-fg">Observation &amp; action format</span>
+              <select
+                value={controlArm}
+                onChange={(e) => setControlArm(e.target.value)}
+                className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg"
+              >
+                {detail.formats.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-subtle">
+                {detail.formats.find((f) => f.value === controlArm)?.hint}
+              </span>
+            </label>
           </div>
-        )}
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={submitting} className="btn btn-primary h-11 px-6 disabled:opacity-60">
-            {submitting ? "Uploading & Validating..." : "Submit Policy"}
-          </button>
-          <a href={`/compare/?track=${track}`} className="btn btn-ghost h-11">
-            Open Policy Comparison Studio →
-          </a>
-        </div>
-      </form>
+          {/* Checkpoint file or URL */}
+          <div className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-fg">Checkpoint artifact *</span>
+              <div className="seg" role="group" aria-label="Artifact source">
+                <button type="button" aria-pressed={sourceMode === "file"} onClick={() => setSourceMode("file")}>
+                  Upload file
+                </button>
+                <button type="button" aria-pressed={sourceMode === "url"} onClick={() => setSourceMode("url")}>
+                  Direct URL
+                </button>
+              </div>
+            </div>
 
-      {/* Submission confirmation */}
-      {result && (
-        <div className="card border-good/40 bg-good/5 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="eyebrow text-good">Submitted</p>
-              <h3 className="h-display mt-1 text-2xl">{result.policy.name}</h3>
-            </div>
-            <span className="chip font-mono">{result.policy.id}</span>
-          </div>
-          <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-3">
-            <div>
-              <span className="text-subtle">Validation:</span>{" "}
-              <strong className="text-fg uppercase">{result.policy.validationStatus}</strong>
-            </div>
-            <div>
-              <span className="text-subtle">Format:</span>{" "}
-              <code className="font-mono text-fg">{result.policy.policyFormat}</code>
-            </div>
-            {result.policy.fileSha256 && (
-              <div className="truncate">
-                <span className="text-subtle">SHA-256:</span>{" "}
-                <code className="font-mono text-fg">{result.policy.fileSha256.slice(0, 16)}…</code>
+            {sourceMode === "file" ? (
+              <div className="mt-2.5 flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-bg-sunk p-5 text-center">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={trackMeta.accept}
+                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                  className="block w-full max-w-md cursor-pointer text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-accent-ink hover:file:bg-accent-strong"
+                />
+                <p className="mt-2 text-xs text-subtle">
+                  Accepted: <code className="font-mono">{trackMeta.accept}</code> · up to 250 MB
+                </p>
+                {file && (
+                  <p className="mt-1.5 font-mono text-xs text-good">
+                    Selected: {file.name} ({(file.size / 1024).toFixed(1)} KB)
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mt-2.5">
+                <input
+                  type="url"
+                  value={externalUrl}
+                  onChange={(e) => setExternalUrl(e.target.value)}
+                  placeholder="https://huggingface.co/.../resolve/main/model_iteration_56000.pt"
+                  className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2.5 font-mono text-sm text-fg placeholder:text-muted/70"
+                />
+                <p className="mt-1.5 text-xs text-subtle">
+                  Public download link (Hugging Face, GitHub Release, or S3).
+                </p>
               </div>
             )}
           </div>
-          {result.policy.validation?.message && (
-            <p className="mt-2 font-mono text-xs text-fg">{result.policy.validation.message}</p>
-          )}
-          {result.comparisons.length > 0 && (
-            <div className="mt-4 border-t border-line pt-3">
-              <p className="text-xs font-semibold text-fg">
-                Placement comparisons ({result.comparisons.length}):
-              </p>
-              <ul className="mt-2 flex flex-col gap-1.5 text-xs">
-                {result.comparisons.map((cm) => (
-                  <li key={cm.id} className="flex flex-col gap-1 rounded-lg bg-surface px-3 py-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-fg">
-                        {cm.policyAName || cm.policyAId} vs {cm.policyBName || cm.policyBId}
-                      </span>
-                      <span
-                        className={`font-mono ${
-                          cm.status === "completed"
-                            ? "text-good"
-                            : cm.status === "failed"
-                              ? "text-bad"
-                              : "text-warn animate-pulse"
-                        }`}
-                      >
-                        {cm.status === "completed"
-                          ? `${cm.winsA}W-${cm.draws}D-${cm.winsB}L (${Math.round((cm.scoreA ?? 0) * 100)}%)`
-                          : cm.status === "failed"
-                            ? `failed: ${cm.error}`
-                            : `running on worker (${cm.runner})…`}
-                      </span>
-                    </div>
-                    {cm.status === "running" && cm.logs && (
-                      <p className="font-mono text-[0.7rem] text-subtle truncate">
-                        {String(cm.logs).split("\n").slice(-1)[0]}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
+
+          <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={autoEval}
+              onChange={(e) => setAutoEval(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-[var(--accent)]"
+            />
+            <span className="text-muted">
+              <strong className="font-semibold text-fg">Run placement matches right away</strong> against baseline opponents so this policy gets rated immediately.
+            </span>
+          </label>
+
+          {/* Optional metadata tucked cleanly out of the way */}
+          <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold text-fg">
+              Optional metadata (authors, repository, notes)
+            </summary>
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+              <label className="flex min-w-0 flex-col gap-1 text-xs">
+                <span className="font-semibold text-fg">Authors</span>
+                <input
+                  type="text"
+                  value={authors}
+                  onChange={(e) => setAuthors(e.target.value)}
+                  placeholder="e.g. Jane Doe, Example Lab"
+                  className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70"
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-xs">
+                <span className="font-semibold text-fg">Contact email</span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.edu"
+                  className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70"
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-xs">
+                <span className="font-semibold text-fg">Code or paper URL</span>
+                <input
+                  type="url"
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  placeholder="https://github.com/..."
+                  className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70"
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-xs">
+                <span className="font-semibold text-fg">Training notes</span>
+                <input
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g. PPO self-play, 500M steps"
+                  className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70"
+                />
+              </label>
+            </div>
+          </details>
+
+          {error && (
+            <div className="mt-4 rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">
+              {error}
             </div>
           )}
-          <div className="mt-4 flex flex-wrap gap-3">
-            <a href={`/compare/?track=${result.policy.track}&a=${encodeURIComponent(result.policy.id)}`} className="btn btn-primary h-9 text-xs">
-              Compare against any policy →
-            </a>
-            <a href="/leaderboard/" className="btn btn-ghost h-9 text-xs">
-              View live leaderboard
+
+          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <button type="submit" disabled={submitting} className="btn btn-primary h-11 px-6 disabled:opacity-60">
+              {submitting ? "Uploading & validating…" : "Submit a policy"}
+            </button>
+            <a href={`/compare/?track=${track}`} className="btn btn-ghost h-11">
+              Compare policies →
             </a>
           </div>
-        </div>
-      )}
+        </form>
 
-      {/* CLI submission snippet */}
-      <details className="card p-5">
-        <summary className="cursor-pointer font-semibold text-sm">
-          Submit straight from HPC / Terminal (curl one-liner)
-        </summary>
-        <p className="mt-2 text-xs text-muted">
-          Run this directly from NYU Torch or your training machine to upload a checkpoint and kick off placement evaluations:
-        </p>
-        <pre className="codeblock mt-3 text-xs" tabIndex={0}>
-          {curlSnippet}
-        </pre>
-      </details>
+        {/* Submission confirmation */}
+        {result && (
+          <div className="card border-good/40 bg-good/5 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="eyebrow text-good">Submitted</p>
+                <h3 className="h-display mt-1 text-2xl">{result.policy.name}</h3>
+              </div>
+              <span className="chip font-mono">{result.policy.id}</span>
+            </div>
+            <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-3">
+              <div>
+                <span className="text-subtle">Validation:</span>{" "}
+                <strong className="uppercase text-fg">{result.policy.validationStatus}</strong>
+              </div>
+              <div>
+                <span className="text-subtle">Format:</span>{" "}
+                <code className="font-mono text-fg">{result.policy.policyFormat}</code>
+              </div>
+              {result.policy.fileSha256 && (
+                <div className="truncate">
+                  <span className="text-subtle">SHA-256:</span>{" "}
+                  <code className="font-mono text-fg">{result.policy.fileSha256.slice(0, 16)}…</code>
+                </div>
+              )}
+            </div>
+            {result.policy.validation?.message && (
+              <p className="mt-2 font-mono text-xs text-fg">{result.policy.validation.message}</p>
+            )}
+            {result.comparisons.length > 0 && (
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="text-xs font-semibold text-fg">
+                  Placement series ({result.comparisons.length}):
+                </p>
+                <ul className="mt-2 flex flex-col gap-1.5 text-xs">
+                  {result.comparisons.map((cm) => (
+                    <li key={cm.id} className="flex flex-col gap-1 rounded-lg bg-surface px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-fg">
+                          {cm.policyAName || cm.policyAId} vs {cm.policyBName || cm.policyBId}
+                        </span>
+                        <span
+                          className={`font-mono ${
+                            cm.status === "completed"
+                              ? "text-good"
+                              : cm.status === "failed"
+                                ? "text-bad"
+                                : "text-warn animate-pulse"
+                          }`}
+                        >
+                          {cm.status === "completed"
+                            ? `${cm.winsA}W–${cm.draws}D–${cm.winsB}L (${Math.round((cm.scoreA ?? 0) * 100)}%)`
+                            : cm.status === "failed"
+                              ? `failed: ${cm.error}`
+                              : `running (${cm.runner})…`}
+                        </span>
+                      </div>
+                      {cm.status === "running" && cm.logs && (
+                        <p className="truncate font-mono text-[0.7rem] text-subtle">
+                          {String(cm.logs).split("\n").slice(-1)[0]}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <a
+                href={`/compare/?track=${result.policy.track}&a=${encodeURIComponent(result.policy.id)}&tab=diff`}
+                className="btn btn-primary h-9 text-xs"
+              >
+                View head-to-head →
+              </a>
+              <a href="/leaderboard/" className="btn btn-ghost h-9 text-xs">
+                View leaderboard
+              </a>
+            </div>
+          </div>
+        )}
+
+        {/* CLI upload snippet */}
+        <details className="card p-5">
+          <summary className="cursor-pointer text-sm font-semibold text-fg">
+            Submit from a terminal or cluster node (curl)
+          </summary>
+          <p className="mt-2 text-xs text-muted">
+            Upload a checkpoint directly from your training cluster without downloading it locally:
+          </p>
+          <pre className="codeblock mt-3 text-xs" tabIndex={0}>
+            {curlSnippet}
+          </pre>
+        </details>
+      </div>
+
+      {/* Track-aware checklist sidebar (moves cleanly above steps on mobile via natural order) */}
+      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:self-start">
+        <div className="card p-5">
+          <p className="eyebrow">Checklist · {trackMeta.label}</p>
+          <ul className="mt-3 flex flex-col gap-2.5 text-sm">
+            {detail.checklist.map((item) => (
+              <li key={item} className="flex gap-2.5">
+                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                <span className="text-muted">{item}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 border-t border-line pt-3 font-mono text-xs text-subtle">{trackMeta.engineNote}</p>
+        </div>
+
+        <div className="card p-5 text-sm">
+          <p className="eyebrow">Need offline sync?</p>
+          <p className="mt-2 text-xs leading-relaxed text-muted">
+            Already ran <code className="font-mono">eval_team.py</code>, <code className="font-mono">xplay</code>, or{" "}
+            <code className="font-mono">attack_vs_defence.py</code> on a GPU cluster? Upload the JSON directly on the{" "}
+            <a href={`/compare/?track=${track}&tab=queue`} className="font-semibold text-fg underline">
+              Queue &amp; import tab
+            </a>
+            .
+          </p>
+        </div>
+      </aside>
     </div>
   );
 }

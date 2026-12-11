@@ -35,18 +35,21 @@ export const ROADMAP: Milestone[] = [
   },
   {
     title: "PPO self-play baseline",
-    detail: "A trained 11v11 reference policy, published with weights so anyone can start from a team that already plays.",
-    status: "next",
+    detail: "Trained 11v11 Google Research Football and Go2 2v2 checkpoints evaluated against built-in bots and self-play opponents.",
+    status: "done",
+    when: "Dec 2026",
   },
   {
     title: "First quadruped ladder round",
-    detail: "Every pair of Go2 checkpoints plays both sides with eval_team.py; the results become the quadruped 2v2 ladder.",
-    status: "next",
+    detail: "Head-to-head Go2 2v2 cross-play evaluations (56k checkpoints across 5 start conditions) imported into the live Elo ladder.",
+    status: "done",
+    when: "Dec 2026",
   },
   {
     title: "Ladders open to submissions",
-    detail: "Submit a policy, get evaluated against the field each round, and appear on the tables with confidence intervals.",
-    status: "next",
+    detail: "Direct checkpoint upload, URL submission, and on-demand 1v1 / round-robin policy comparisons live on Railway & Modal.",
+    status: "now",
+    when: "Dec 2026",
   },
   {
     title: "Rules v1",

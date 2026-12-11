@@ -1,25 +1,29 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { Crest } from "../../components/Crest";
 import LiveLadderPanel from "../../components/board/LiveLadderPanel";
 import league from "../../data/league.json";
 import type { LeagueData } from "../../league/types";
-import { LEAGUE_TRACKS, MODES, TRACKS, boardHref, boardId, href, teamHref } from "../../lib/site";
+import { COMPETITION_TRACKS, PF_MODE, TRACKS, boardHref, boardId, href } from "../../lib/site";
 import { obsSize, ppsForMode } from "../../sim/env";
 import isaac from "../../data/isaac.json";
 import type { IsaacData } from "../../league/isaacTypes";
-const quad = isaac as unknown as IsaacData;
 
+const quad = isaac as unknown as IsaacData;
 const data = league as unknown as LeagueData;
+const oceanBoard = data.boards[boardId("pufferfootball", PF_MODE)];
+const n = ppsForMode(PF_MODE);
 const updated = new Date(data.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const quadReplays = quad.recordings.reduce((t, r) => t + r.episodes.length, 0);
 ---
 <Base title="Leaderboard" active="leaderboard">
   <section class="border-b border-line">
     <div class="container-x py-12">
-      <p class="eyebrow">{data.season} · updated {updated}</p>
+      <p class="eyebrow">Live Bradley–Terry ladders · updated {updated}</p>
       <h1 class="h-display mt-3 text-5xl sm:text-6xl">Leaderboard</h1>
       <p class="mt-4 max-w-2xl text-muted">
-        Live Bradley–Terry Elo ladders across <strong class="font-semibold text-fg">PufferFootball (GRF 11v11 &amp; Ocean 2D 11v11)</strong> and <strong class="font-semibold text-fg">Quadruped Soccer (Unitree Go2 2v2)</strong>. Submit a checkpoint or trigger a side-swapped comparison anytime.
+        One live table per track across <strong class="font-semibold text-fg">Google Research Football 11v11</strong>,{" "}
+        <strong class="font-semibold text-fg">Ocean 2D 11v11</strong>, and{" "}
+        <strong class="font-semibold text-fg">Quadruped Go2 2v2</strong>. Only real evaluations are shown.
       </p>
       <div class="mt-5 flex flex-wrap gap-3">
         <a href={href("/submit/")} class="btn btn-primary">Submit a policy</a>
@@ -28,139 +32,95 @@ const updated = new Date(data.generatedAt).toLocaleDateString("en-US", { month: 
     </div>
   </section>
 
-  <section class="container-x pt-10">
+  <!-- Track 1: Google Research Football 11v11 -->
+  <section class="container-x pt-12" id="grf">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p class="eyebrow">Google Research Football · PufferLib · 11v11</p>
-        <h2 class="h-display mt-1.5 text-4xl">PufferFootball (GRF 11v11)</h2>
+        <p class="eyebrow">PufferFootball · {COMPETITION_TRACKS["puffer-grf"].label}</p>
+        <h2 class="h-display mt-1.5 text-4xl">{COMPETITION_TRACKS["puffer-grf"].fullName}</h2>
       </div>
-      <span class="chip !text-good"><span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span>Modal cloud eval</span>
+      <span class="chip !text-good">
+        <span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span>Submissions open
+      </span>
     </div>
     <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
-      Head-to-head and fixed-defence evaluations from <a href="https://github.com/llama887/puffer-football" class="underline decoration-line-strong underline-offset-2 hover:text-fg">llama887/puffer-football</a>. Submit PyTorch checkpoints and compare against built-in bots or other teams on Modal.
+      {COMPETITION_TRACKS["puffer-grf"].shortDesc}{" "}
+      <a href="https://github.com/llama887/puffer-football" class="underline decoration-line-strong underline-offset-2 hover:text-fg" rel="noopener">
+        llama887/puffer-football ↗
+      </a>
     </p>
     <div class="mt-5">
-      <LiveLadderPanel client:load track="puffer-grf" title="Live PufferFootball GRF 11v11 Ladder" />
+      <LiveLadderPanel client:load track="puffer-grf" title="Live standings" />
     </div>
   </section>
 
-  {LEAGUE_TRACKS.map((t) => (
-    <section class="container-x pt-12">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p class="eyebrow">{TRACKS[t].kicker}</p>
-          <h2 class="h-display mt-1.5 text-4xl">{TRACKS[t].name}</h2>
-        </div>
-        <span class={`chip ${TRACKS[t].statusTone === "live" ? "!text-good" : "!text-warn"}`}>
-          <span class={`h-1.5 w-1.5 rounded-full ${TRACKS[t].statusTone === "live" ? "bg-good" : "bg-warn"}`} aria-hidden="true"></span>{TRACKS[t].status}
-        </span>
-      </div>
-      <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{TRACKS[t].summary}</p>
-      <div class="mt-6 grid gap-4 md:grid-cols-2">
-        {MODES.map((m) => {
-          const b = data.boards[boardId(t, m)];
-          return (
-            <div class="card overflow-hidden">
-              <div class="flex items-center justify-between border-b border-line px-4 py-3">
-                <h3 class="flex items-center gap-2 font-semibold">{TRACKS[t].name} <span class="chip font-mono">{m}</span></h3>
-                <span class="text-xs text-subtle tabular">{b.matches} matches</span>
-              </div>
-              <table class="table-pitch">
-                <thead>
-                  <tr><th class="!pl-4">Rank</th><th>Team</th><th class="text-right">Rating · 95% CI</th><th class="text-right !pr-4">Score %</th></tr>
-                </thead>
-                <tbody>
-                  {b.standings.slice(0, 5).map((s) => (
-                    <tr class="relative hover:bg-surface-2">
-                      <td class="!pl-4 h-display w-16 whitespace-nowrap text-lg tabular">{s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}</td>
-                      <td>
-                        <a href={teamHref(s.id, t, m)} class="flex items-center gap-2.5 font-medium after:absolute after:inset-0 after:content-['']">
-                          <Crest id={s.id} size={24} />{s.name}
-                        </a>
-                      </td>
-                      <td class="text-right font-mono tabular">
-                        <span class="font-semibold">{s.elo}</span>
-                        <span class="ml-1.5 hidden text-xs text-subtle sm:inline">{s.lo}–{s.hi}</span>
-                      </td>
-                      <td class="text-right font-mono tabular text-muted !pr-4">{Math.round(((s.w + s.d / 2) / s.games) * 100)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <a href={boardHref(t, m)} class="flex items-center justify-between border-t border-line px-4 py-3 text-sm font-semibold text-muted hover:bg-surface-2 hover:text-fg">
-                Full table, history and replays <span aria-hidden="true">→</span>
-              </a>
-            </div>
-          );
-        })}
-        {MODES.length === 1 && (() => {
-          const m = MODES[0];
-          const b = data.boards[boardId(t, m)];
-          const n = ppsForMode(m);
-          return (
-            <div class="card flex flex-col p-5">
-              <h3 class="font-semibold">The format: full sides</h3>
-              <p class="mt-2 text-sm leading-relaxed text-muted">Eleven players a side on PufferLib's soccer env, built with <code class="font-mono text-xs">PLAYERS_PER_SIDE {n}</code>. One policy reads a {obsSize(n)}-float observation and sends steer and throttle for all {n} players. First to 2 goals, or the lead after 150 s.</p>
-              <ul class="mt-4 flex flex-col gap-2 text-sm font-semibold">
-                <li><a href={href("/arena/")} class="text-muted hover:text-fg">Watch two house bots play 11v11 in the arena →</a></li>
-                <li><a href={href("/submit/#get")} class="text-muted hover:text-fg">Build the 11v11 env in PufferLib →</a></li>
-              </ul>
-              <dl class="mt-auto grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-sm sm:grid-cols-4 md:grid-cols-2 xl:grid-cols-4">
-                <div><dt class="text-xs text-subtle">Matches</dt><dd class="mt-0.5 font-mono tabular">{b.matches.toLocaleString("en-US")}</dd></div>
-                <div><dt class="text-xs text-subtle">Goals / match</dt><dd class="mt-0.5 font-mono tabular">{b.goalsPerMatch.toFixed(2)}</dd></div>
-                <div><dt class="text-xs text-subtle">Draws</dt><dd class="mt-0.5 font-mono tabular">{Math.round(b.drawRate * 100)}%</dd></div>
-                <div><dt class="text-xs text-subtle">Avg length</dt><dd class="mt-0.5 font-mono tabular">{Math.round(b.avgSeconds)} s</dd></div>
-              </dl>
-            </div>
-          );
-        })()}
-      </div>
-      <div class="mt-5">
-        <LiveLadderPanel client:load track="puffer-ocean" title="Live PufferFootball Ocean 2D 11v11 Ladder (baselines + submissions)" />
-      </div>
-    </section>
-  ))}
-
-  <section class="container-x pt-12">
+  <!-- Track 2: Ocean 2D 11v11 (Single unified table + format summary) -->
+  <section class="container-x pt-14" id="ocean">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p class="eyebrow">{TRACKS.quadruped.kicker}</p>
-        <h2 class="h-display mt-1.5 text-4xl">{TRACKS.quadruped.name}</h2>
+        <p class="eyebrow">PufferFootball · {COMPETITION_TRACKS["puffer-ocean"].label}</p>
+        <h2 class="h-display mt-1.5 text-4xl">{COMPETITION_TRACKS["puffer-ocean"].fullName}</h2>
       </div>
-      <span class="chip !text-good"><span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span>{TRACKS.quadruped.status}</span>
+      <span class="chip !text-good">
+        <span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span>{TRACKS.pufferfootball.status}
+      </span>
     </div>
-    <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{TRACKS.quadruped.summary}</p>
-    <div class="mt-5">
-      <LiveLadderPanel client:load track="quadruped" title="Live Quadruped Go2 2v2 Ladder" />
-    </div>
-    <div class="mt-4 grid gap-4 md:grid-cols-2">
-      <a href={href("/quadruped/#ladder")} class="card group flex flex-col p-5 transition-colors hover:border-line-strong">
-        <span class="flex items-center gap-2 font-semibold">2v2 ladder <span class="chip font-mono">2v2</span></span>
-        {quad.ladder ? (
-          <span class="mt-2 text-sm text-muted">{quad.ladder.standings.length} checkpoints rated from {quad.ladder.episodes.toLocaleString("en-US")} evaluation episodes. Top: <span class="font-mono text-fg">{quad.ladder.standings[0].name}</span> at {quad.ladder.standings[0].elo}.</span>
-        ) : (
-          <span class="mt-2 text-sm text-muted">Waiting for the first <code class="font-mono">eval_team.py</code> round between checkpoints. No ratings are shown until there are real head-to-head results.</span>
-        )}
-        <span class="mt-auto pt-4 text-sm font-semibold text-muted group-hover:text-fg">Ladder and how it's produced →</span>
-      </a>
-      <a href={href("/quadruped/#replays")} class="card group flex flex-col p-5 transition-colors hover:border-line-strong">
-        <span class="font-semibold">Recorded matches</span>
-        <span class="mt-2 text-sm text-muted">{quad.recordings.reduce((t, r) => t + r.episodes.length, 0)} replays of Isaac Sim self-play from {quad.recordings.length} checkpoints, drawn from the robots' recorded link positions.</span>
-        <span class="mt-auto pt-4 text-sm font-semibold text-muted group-hover:text-fg">Watch the Go2s →</span>
-      </a>
+    <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{COMPETITION_TRACKS["puffer-ocean"].shortDesc}</p>
+
+    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <LiveLadderPanel
+        client:load
+        track="puffer-ocean"
+        title="Live standings"
+        fullTableHref={boardHref("pufferfootball", PF_MODE)}
+      />
+      <div class="card flex flex-col p-5">
+        <p class="eyebrow">Format</p>
+        <h3 class="mt-1 font-semibold">Full 11v11 sides</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          PufferLib Ocean <code class="font-mono text-xs">soccer.h</code> with <code class="font-mono text-xs">PLAYERS_PER_SIDE {n}</code>: {obsSize(n)} obs floats → {2 * n} discrete actions. First to 2 goals or the lead after 150 s.
+        </p>
+        <dl class="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-sm">
+          <div><dt class="text-xs text-subtle">Seeded season</dt><dd class="mt-0.5 font-mono tabular">{oceanBoard.matches.toLocaleString("en-US")}</dd></div>
+          <div><dt class="text-xs text-subtle">Goals / match</dt><dd class="mt-0.5 font-mono tabular">{oceanBoard.goalsPerMatch.toFixed(2)}</dd></div>
+          <div><dt class="text-xs text-subtle">Draws</dt><dd class="mt-0.5 font-mono tabular">{Math.round(oceanBoard.drawRate * 100)}%</dd></div>
+          <div><dt class="text-xs text-subtle">Avg length</dt><dd class="mt-0.5 font-mono tabular">{Math.round(oceanBoard.avgSeconds)} s</dd></div>
+        </dl>
+        <div class="mt-auto flex flex-col gap-2 pt-5 text-sm font-semibold">
+          <a href={href("/arena/")} class="text-muted hover:text-fg">Watch bots play live in the arena →</a>
+          <a href={boardHref("pufferfootball", PF_MODE)} class="text-muted hover:text-fg">History chart &amp; H2H matrix →</a>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section class="container-x pt-12">
-    <div class="card flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+  <!-- Track 3: Quadruped Go2 2v2 -->
+  <section class="container-x pt-14" id="quadruped">
+    <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 class="font-semibold">Ready to challenge the ladder?</h2>
-        <p class="mt-1 text-sm text-muted">Upload a checkpoint or JS policy, run placement comparisons against baselines, and inspect head-to-head diffs live.</p>
+        <p class="eyebrow">Quadruped Soccer · {COMPETITION_TRACKS.quadruped.label}</p>
+        <h2 class="h-display mt-1.5 text-4xl">{COMPETITION_TRACKS.quadruped.fullName}</h2>
       </div>
-      <div class="flex shrink-0 flex-wrap gap-2">
-        <a href={href("/compare/")} class="btn btn-ghost">Compare policies</a>
-        <a href={href("/submit/")} class="btn btn-primary">Submit a policy</a>
-      </div>
+      <span class={`chip ${TRACKS.quadruped.statusTone === "live" ? "!text-good" : "!text-warn"}`}>
+        <span class={`h-1.5 w-1.5 rounded-full ${TRACKS.quadruped.statusTone === "live" ? "bg-good" : "bg-warn"}`} aria-hidden="true"></span>{TRACKS.quadruped.status}
+      </span>
+    </div>
+    <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{COMPETITION_TRACKS.quadruped.shortDesc}</p>
+    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <LiveLadderPanel
+        client:load
+        track="quadruped"
+        title="Live standings"
+        fullTableHref={href("/quadruped/")}
+      />
+      <a href={href("/quadruped/#replays")} class="card group flex flex-col p-5 transition-colors hover:border-line-strong">
+        <p class="eyebrow">Isaac Sim 50 Hz</p>
+        <h3 class="mt-1 font-semibold">3D recorded matches</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          {quadReplays} interactive Three.js replays across {quad.recordings.length} checkpoints, rendered directly from recorded 19-link poses and contact sensors.
+        </p>
+        <span class="mt-auto pt-4 text-sm font-semibold text-muted group-hover:text-fg">Watch the Go2s →</span>
+      </a>
     </div>
   </section>
 </Base>

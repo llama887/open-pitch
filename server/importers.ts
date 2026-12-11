@@ -15,8 +15,17 @@ function slugify(input: string): string {
 }
 
 function cleanCheckpointName(raw: string): string {
-  const b = basename(raw.replace(/\\/g, "/"));
-  return b.replace(/\.(pt|pth|onnx|bin)$/i, "");
+  const norm = raw.replace(/\\/g, "/");
+  const parts = norm.split("/").filter(Boolean);
+  const base = basename(norm).replace(/\.(pt|pth|onnx|bin)$/i, "");
+  // For paths like .../magstd05-56k/seed83003/run1/model_iteration_56000.pt, keep the informative arm + seed
+  if (/^model_iteration_\d+$/i.test(base) && parts.length >= 4) {
+    const iter = base.replace(/^model_iteration_/i, "");
+    const seed = parts[parts.length - 3];
+    const arm = parts[parts.length - 4];
+    return `${arm} (${seed} · it${iter})`;
+  }
+  return base;
 }
 
 function ensurePolicy(opts: {
@@ -232,7 +241,129 @@ export function importEvalJson(
     };
   }
 
+  // Format 3: Go2 cross-play / heldout JSON (xplay_*.json) -> { blue, control, checkpoints: { redPath: { modes: { sampled|deterministic: { cond: { all: { episodes, wins, draws, losses, score } } } } } } }
+  if (payload && typeof payload === "object" && payload.blue && payload.checkpoints && typeof payload.checkpoints === "object") {
+    const track: TrackId = "quadruped";
+    const control = opts?.controlArm || payload.control || "velocity";
+    const blueName = opts?.policyBName || cleanCheckpointName(String(payload.blue));
+    const blueId = ensurePolicy({
+      id: `quad-${slugify(blueName)}`,
+      track,
+      name: blueName,
+      controlArm: control,
+      policyFormat: "quad-pt",
+    });
+
+    const insertMatch = db.prepare(`
+      INSERT INTO matches (
+        id, comparison_id, track, policy_a_id, policy_b_id, seed, condition,
+        goals_a, goals_b, score_a, weight, ticks, replay_url, created_at
+      ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, '/quadruped/#replays', ?)
+    `);
+
+    let firstRedId = "";
+    let grandEp = 0;
+    let importedPairs = 0;
+    const summaries: string[] = [];
+
+    db.exec("BEGIN");
+    try {
+      for (const [redPath, entry] of Object.entries<any>(payload.checkpoints)) {
+        const redName = opts?.policyAName || cleanCheckpointName(String(redPath));
+        const redId = ensurePolicy({
+          id: `quad-${slugify(redName)}`,
+          track,
+          name: redName,
+          controlArm: control,
+          policyFormat: "quad-pt",
+        });
+        if (redId === blueId) continue;
+        if (!firstRedId) firstRedId = redId;
+
+        const modeMap = entry?.modes?.sampled || entry?.modes?.deterministic || Object.values<any>(entry?.modes || {})[0];
+        if (!modeMap || typeof modeMap !== "object") continue;
+
+        const pairCompId = importedPairs === 0 ? comparisonId : `cmp-imp-${randomUUID().slice(0, 8)}`;
+        let totalW = 0;
+        let totalD = 0;
+        let totalL = 0;
+        let totalEp = 0;
+        const condBreakdown: Record<string, any> = {};
+
+        for (const [cond, byLabel] of Object.entries<any>(modeMap)) {
+          if (cond.startsWith("solo")) continue;
+          const all = byLabel?.all;
+          if (!all || !all.episodes) continue;
+          const ep = Number(all.episodes);
+          const w = all.wins != null ? Number(all.wins) : Math.round(Number(all.win || 0) * ep);
+          const l = all.losses != null ? Number(all.losses) : Math.round(Number(all.loss || 0) * ep);
+          const d = all.draws != null ? Number(all.draws) : Math.max(0, ep - w - l);
+          const scoreA = all.score != null ? Number(all.score) : (w + 0.5 * d) / Math.max(1, ep);
+          totalW += w;
+          totalD += d;
+          totalL += l;
+          totalEp += ep;
+          condBreakdown[cond] = {
+            episodes: ep,
+            winsA: w,
+            draws: d,
+            winsB: l,
+            scoreA: +scoreA.toFixed(4),
+            falls: all.falls_per_red_robot,
+            floor_share: all.red_floor_share,
+          };
+          insertMatch.run(`${pairCompId}-${cond}`, pairCompId, track, redId, blueId, cond, w, l, +scoreA.toFixed(4), ep, now);
+        }
+
+        if (totalEp > 0) {
+          const overallScore = +((totalW + 0.5 * totalD) / totalEp).toFixed(4);
+          db.prepare(`
+            INSERT INTO comparisons (
+              id, track, policy_a_id, policy_b_id, runner, status, episodes, seed, swap_sides,
+              wins_a, draws, wins_b, goals_a, goals_b, score_a, details_json, rated, created_at, started_at, completed_at
+            ) VALUES (?, ?, ?, ?, 'imported', 'completed', ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+          `).run(
+            pairCompId,
+            track,
+            redId,
+            blueId,
+            totalEp,
+            totalW,
+            totalD,
+            totalL,
+            totalW,
+            totalL,
+            overallScore,
+            JSON.stringify({ source: "xplay-isaac", red: redPath, blue: payload.blue, control, conditions: condBreakdown }),
+            now,
+            now,
+            now,
+          );
+          grandEp += totalEp;
+          importedPairs++;
+          summaries.push(`${redName} vs ${blueName} (${totalW}W-${totalD}D-${totalL}L)`);
+        }
+      }
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+
+    if (importedPairs === 0) {
+      throw new Error("xplay JSON contained no non-self head-to-head conditions.");
+    }
+    return {
+      comparisonId,
+      track,
+      policyA: firstRedId,
+      policyB: blueId,
+      episodes: grandEp,
+      summary: `Imported Isaac Sim Go2 cross-play (${grandEp} eps): ${summaries.join("; ")}`,
+    };
+  }
+
   throw new Error(
-    "Unrecognized JSON format. Supported formats: Go2 eval_team.py JSON ({red, blue, results}) or GRF attack_vs_defence.py JSON ({summary, episodes}).",
+    "Unrecognized JSON format. Supported formats: Go2 eval_team.py / xplay JSON or GRF attack_vs_defence.py JSON.",
   );
 }

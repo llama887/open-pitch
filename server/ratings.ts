@@ -120,11 +120,12 @@ export function computeLeaderboard(track: TrackId): LiveLeaderboard {
 
   let standings: LiveStanding[] = [];
   if (n >= 2 && allGames.length > 0) {
-    const baselineIndices = participants
-      .map((id, i) => ({ i, kind: policyMap.get(id)?.kind }))
-      .filter((x) => x.kind === "baseline")
+    // Match build-league.ts anchoring: centre on non-random founding baselines so Ocean ratings match league.json exactly
+    const nonRandomBaselines = participants
+      .map((id, i) => ({ id, i, kind: policyMap.get(id)?.kind }))
+      .filter((x) => x.kind === "baseline" && x.id !== "random" && x.id !== "grf-random" && x.id !== "grf-idle")
       .map((x) => x.i);
-    const ref = baselineIndices.length > 0 ? baselineIndices : participants.map((_, i) => i);
+    const ref = nonRandomBaselines.length > 0 ? nonRandomBaselines : participants.map((_, i) => i);
     const scale = (raw: number[]) => {
       const m = ref.reduce((t, idx) => t + raw[idx], 0) / ref.length;
       return raw.map((x) => x - m + 1500);

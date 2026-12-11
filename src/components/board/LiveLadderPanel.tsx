@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-
-type TrackId = "puffer-grf" | "puffer-ocean" | "quadruped";
+import { Crest } from "../Crest";
+import { BOT_SLOT, COMPETITION_TRACKS, teamHref, type CompetitionTrackId } from "../../lib/site";
 
 interface Standing {
   id: string;
@@ -33,7 +33,7 @@ interface Unrated {
 }
 
 interface LiveBoard {
-  track: TrackId;
+  track: CompetitionTrackId;
   updatedAt: string;
   totalMatches: number;
   totalEpisodes: number;
@@ -41,7 +41,19 @@ interface LiveBoard {
   unratedPolicies: Unrated[];
 }
 
-export default function LiveLadderPanel({ track, title }: { track: TrackId; title?: string }) {
+const DEFAULT_AUTHORS = new Set(["Open Pitch House Bot", "Built-in AI", "Google Research Football", "Imported", "Anonymous"]);
+
+export default function LiveLadderPanel({
+  track,
+  title = "Live standings",
+  emptyNote,
+  fullTableHref,
+}: {
+  track: CompetitionTrackId;
+  title?: string;
+  emptyNote?: string;
+  fullTableHref?: string;
+}) {
   const [board, setBoard] = useState<LiveBoard | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -53,116 +65,167 @@ export default function LiveLadderPanel({ track, title }: { track: TrackId; titl
       .finally(() => setLoading(false));
   }, [track]);
 
+  const meta = COMPETITION_TRACKS[track];
+
   if (loading) {
-    return <div className="card p-5 text-sm text-muted">Loading live standings…</div>;
+    return (
+      <div className="card p-5 text-sm text-muted">
+        Loading {meta.label} standings…
+      </div>
+    );
   }
-  if (!board) {
-    return null;
-  }
+  if (!board) return null;
+
+  const hasSubmissions = board.standings.some((s) => s.kind === "submission");
+  const hasBaselines = board.standings.some((s) => s.kind === "baseline");
+  const showKindBadge = hasSubmissions && hasBaselines;
+  const hasOceanCrests = track === "puffer-ocean";
 
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-good" />
-          <h3 className="font-semibold text-sm">{title || "Live Standings"}</h3>
-          <span className="chip font-mono !text-[0.65rem]">
-            {board.totalEpisodes.toLocaleString("en-US")} episodes
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`h-2 w-2 rounded-full ${board.standings.length > 0 ? "bg-good" : "bg-subtle"}`}
+            aria-hidden="true"
+          />
+          <h3 className="text-sm font-semibold text-fg">{title}</h3>
+          {board.totalEpisodes > 0 && (
+            <span className="chip font-mono !text-[0.68rem] tabular">
+              {board.totalEpisodes.toLocaleString("en-US")} episodes
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-2">
-          <a href={`/compare/?track=${track}`} className="btn btn-ghost h-8 px-3 text-xs">
-            Compare policies
+        {fullTableHref && (
+          <a href={fullTableHref} className="text-xs font-semibold text-muted hover:text-fg">
+            Full history &amp; replays →
           </a>
-          <a href={`/submit/?track=${track}`} className="btn btn-primary h-8 px-3 text-xs">
-            Submit policy
-          </a>
-        </div>
+        )}
       </div>
 
-      {board.standings.length > 0 ? (
+      {board.standings.length > 0 || board.unratedPolicies.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="table-pitch min-w-[540px]">
             <thead>
               <tr>
-                <th className="!pl-4">Rank</th>
+                <th className="!pl-4 w-16">Rank</th>
                 <th>Policy</th>
-                <th>Type</th>
                 <th className="text-right">Elo · 95% CI</th>
-                <th className="text-right">W-D-L</th>
-                <th className="text-right">Score %</th>
-                <th className="text-right !pr-4">Action</th>
+                <th className="text-right">W–D–L</th>
+                <th className="text-right">Score</th>
+                <th className="text-right !pr-4">Head-to-head</th>
               </tr>
             </thead>
             <tbody>
-              {board.standings.map((s) => (
-                <tr key={s.id} className="hover:bg-surface-2">
-                  <td className="!pl-4 h-display text-lg tabular">
-                    {s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}
-                  </td>
-                  <td>
-                    <div className="font-medium text-fg">{s.name}</div>
-                    {s.authors.length > 0 && <div className="text-xs text-subtle">{s.authors.join(", ")}</div>}
-                  </td>
-                  <td>
-                    <span className={`chip !h-5 !text-[0.65rem] ${s.kind === "submission" ? "!border-accent/50 !text-accent-text" : ""}`}>
-                      {s.kind === "submission" ? "Submitted" : "Baseline"}
-                    </span>
-                  </td>
-                  <td className="text-right font-mono tabular">
-                    <span className="font-semibold text-fg">{s.elo}</span>
-                    <span className="ml-1.5 text-xs text-subtle">
-                      {s.lo}–{s.hi}
-                    </span>
-                  </td>
-                  <td className="text-right font-mono text-xs tabular text-muted">
-                    {s.w}-{s.d}-{s.l}
-                  </td>
-                  <td className="text-right font-mono tabular">{s.scorePct}%</td>
-                  <td className="text-right !pr-4">
-                    <a
-                      href={`/compare/?track=${track}&a=${encodeURIComponent(s.id)}&tab=diff`}
-                      className="text-xs font-semibold text-accent-text hover:underline"
-                    >
-                      Compare →
-                    </a>
-                  </td>
-                </tr>
-              ))}
+              {board.standings.map((s) => {
+                const customAuthors = s.authors.filter((a) => !DEFAULT_AUTHORS.has(a));
+                const isHouseBot = hasOceanCrests && s.id in BOT_SLOT;
+                return (
+                  <tr key={s.id} className="hover:bg-surface-2">
+                    <td className="!pl-4 h-display align-middle text-lg tabular whitespace-nowrap">
+                      {s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}
+                    </td>
+                    <td className="align-middle">
+                      <div className="flex items-center gap-2.5">
+                        {isHouseBot && <Crest id={s.id} size={24} />}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isHouseBot ? (
+                              <a
+                                href={teamHref(s.id, "pufferfootball", "11v11")}
+                                className="font-medium text-fg hover:underline"
+                              >
+                                {s.name}
+                              </a>
+                            ) : (
+                              <span className="font-medium text-fg">{s.name}</span>
+                            )}
+                            {showKindBadge && s.kind === "submission" && (
+                              <span className="chip !h-5 !border-accent/50 !text-[0.65rem] !text-accent-text">
+                                Submitted
+                              </span>
+                            )}
+                          </div>
+                          {customAuthors.length > 0 && (
+                            <div className="text-xs text-subtle">{customAuthors.join(", ")}</div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="align-middle text-right font-mono tabular whitespace-nowrap">
+                      <span className="font-semibold text-fg">{s.elo}</span>
+                      <span className="ml-1.5 text-xs text-subtle">
+                        {s.lo}–{s.hi}
+                      </span>
+                    </td>
+                    <td className="align-middle text-right font-mono text-sm tabular text-muted whitespace-nowrap">
+                      {s.w}–{s.d}–{s.l}
+                    </td>
+                    <td className="align-middle text-right font-mono text-sm tabular whitespace-nowrap">
+                      {s.scorePct.toFixed(1)}%
+                    </td>
+                    <td className="align-middle text-right !pr-4 whitespace-nowrap">
+                      <a
+                        href={`/compare/?track=${track}&a=${encodeURIComponent(s.id)}&tab=diff`}
+                        className="text-xs font-semibold text-accent-text hover:underline"
+                      >
+                        Compare →
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {board.unratedPolicies.map((p) => {
+                const customAuthors = p.authors.filter((a) => !DEFAULT_AUTHORS.has(a));
+                return (
+                  <tr key={p.id} className="bg-bg-sunk/50 hover:bg-surface-2">
+                    <td className="!pl-4 align-middle font-mono text-xs text-subtle">—</td>
+                    <td className="align-middle">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-muted">{p.name}</span>
+                        {p.kind === "submission" && (
+                          <span className="chip !h-5 !border-accent/40 !text-[0.65rem] !text-accent-text">
+                            Submitted
+                          </span>
+                        )}
+                      </div>
+                      {customAuthors.length > 0 && (
+                        <div className="text-xs text-subtle">{customAuthors.join(", ")}</div>
+                      )}
+                    </td>
+                    <td colSpan={3} className="align-middle text-right font-mono text-xs text-subtle">
+                      Awaiting placement matches
+                    </td>
+                    <td className="align-middle text-right !pr-4 whitespace-nowrap">
+                      <a
+                        href={`/compare/?track=${track}&a=${encodeURIComponent(p.id)}`}
+                        className="text-xs font-semibold text-muted hover:text-fg hover:underline"
+                      >
+                        Evaluate →
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       ) : (
-        <div className="p-5 text-sm text-muted">
-          No rated head-to-head matches yet for this track.{" "}
-          <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
-            Upload a policy
-          </a>{" "}
-          or{" "}
-          <a href={`/compare/?track=${track}&tab=queue`} className="font-semibold text-fg underline">
-            import an eval JSON
-          </a>{" "}
-          to start the ladder.
-        </div>
-      )}
-
-      {board.unratedPolicies.length > 0 && (
-        <div className="border-t border-line bg-bg-sunk px-4 py-3">
-          <p className="text-xs font-semibold text-subtle uppercase tracking-wider">
-            Registered / Awaiting Rating ({board.unratedPolicies.length})
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {board.unratedPolicies.map((p) => (
-              <a
-                key={p.id}
-                href={`/compare/?track=${track}&a=${encodeURIComponent(p.id)}`}
-                className="chip hover:border-line-strong hover:text-fg"
-              >
-                <span>{p.name}</span>
-                <span className="font-mono text-[0.65rem] text-subtle">({p.kind})</span>
-              </a>
-            ))}
-          </div>
+        <div className="p-5 text-sm leading-relaxed text-muted">
+          {emptyNote || (
+            <>
+              No real head-to-head evaluations recorded yet for <strong className="text-fg">{meta.fullName}</strong>.{" "}
+              <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
+                Submit a policy
+              </a>{" "}
+              or{" "}
+              <a href={`/compare/?track=${track}&tab=queue`} className="font-semibold text-fg underline">
+                import offline eval JSON
+              </a>{" "}
+              to publish the first ratings.
+            </>
+          )}
         </div>
       )}
     </div>

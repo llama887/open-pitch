@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { COMPETITION_TRACKS, COMPETITION_TRACK_LIST, type CompetitionTrackId } from "../../lib/site";
 
-type TrackId = "puffer-grf" | "puffer-ocean" | "quadruped";
 type TabId = "run" | "diff" | "queue";
 type RunMode = "pair" | "vs-field" | "round-robin";
 
 interface PolicyItem {
   id: string;
-  track: TrackId;
+  track: CompetitionTrackId;
   name: string;
   authors: string[];
   kind: "baseline" | "submission";
@@ -19,7 +19,7 @@ interface PolicyItem {
 interface ComparisonItem {
   id: string;
   batchId: string | null;
-  track: TrackId;
+  track: CompetitionTrackId;
   policyAId: string;
   policyBId: string;
   policyAName: string;
@@ -44,7 +44,7 @@ interface ComparisonItem {
 }
 
 interface H2HResponse {
-  track: TrackId;
+  track: CompetitionTrackId;
   policyA: any;
   policyB: any;
   eloDiff: number | null;
@@ -75,24 +75,30 @@ interface H2HResponse {
   }[];
 }
 
-const TRACKS: { id: TrackId; label: string; defaultEpisodes: number; conditions: string[] }[] = [
-  {
-    id: "puffer-grf",
-    label: "PufferFootball · GRF 11v11",
-    defaultEpisodes: 32,
-    conditions: ["adr:difficulty:0.25", "adr:difficulty:0.5", "adr:difficulty:1.0", "adr:full"],
-  },
-  { id: "puffer-ocean", label: "PufferFootball · Ocean 2D", defaultEpisodes: 16, conditions: ["11v11"] },
-  {
-    id: "quadruped",
-    label: "Quadruped · Go2 2v2",
-    defaultEpisodes: 256,
-    conditions: ["d0.25", "d0.5", "d1", "field"],
-  },
-];
+const EPISODE_PRESETS: Record<CompetitionTrackId, number[]> = {
+  "puffer-grf": [16, 32, 64],
+  "puffer-ocean": [12, 24, 48],
+  quadruped: [64, 128, 256],
+};
+
+function runnerDisplayLabel(runner: string, modalMode?: string): string {
+  if (runner === "local-ocean") return "Ocean engine";
+  if (runner === "imported") return "Imported eval";
+  if (modalMode === "live") return "Modal cloud";
+  return "Preview runner";
+}
+
+function prettyCondition(cond: string): string {
+  return cond
+    .replace(/^adr:difficulty:/, "Difficulty ")
+    .replace(/^adr:full$/, "Full ADR")
+    .replace(/^d([0-9.]+)$/, "Difficulty $1")
+    .replace(/^field$/, "Whole field")
+    .replace(/^def([0-9.]+)$/, "Defence $1");
+}
 
 export default function CompareApp() {
-  const [track, setTrack] = useState<TrackId>("puffer-grf");
+  const [track, setTrack] = useState<CompetitionTrackId>("puffer-grf");
   const [tab, setTab] = useState<TabId>("run");
   const [runMode, setRunMode] = useState<RunMode>("pair");
 
@@ -100,15 +106,20 @@ export default function CompareApp() {
   const [eloMap, setEloMap] = useState<Record<string, number>>({});
   const [comparisons, setComparisons] = useState<ComparisonItem[]>([]);
   const [recentJobIds, setRecentJobIds] = useState<string[]>([]);
-  const [modalStatus, setModalStatus] = useState<{ configured: boolean; reachable: boolean; mode?: "live" | "simulated"; error?: string } | null>(null);
+  const [modalStatus, setModalStatus] = useState<{
+    configured: boolean;
+    reachable: boolean;
+    mode?: "live" | "simulated";
+    error?: string;
+  } | null>(null);
 
   const [policyA, setPolicyA] = useState("");
   const [policyB, setPolicyB] = useState("");
   const [selectedMulti, setSelectedMulti] = useState<string[]>([]);
-  const [episodes, setEpisodes] = useState(16);
+  const [episodes, setEpisodes] = useState(32);
   const [seed, setSeed] = useState(2026);
   const [swapSides, setSwapSides] = useState(true);
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(["11v11"]);
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(["adr:difficulty:0.5", "adr:difficulty:1.0"]);
 
   const [launching, setLaunching] = useState(false);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -119,9 +130,9 @@ export default function CompareApp() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
 
-  const trackMeta = TRACKS.find((t) => t.id === track)!;
+  const trackMeta = COMPETITION_TRACKS[track];
 
-  const loadData = useCallback(async (t: TrackId) => {
+  const loadData = useCallback(async (t: CompetitionTrackId) => {
     try {
       const [polRes, lbRes, cmpRes] = await Promise.all([
         fetch(`/api/policies?track=${t}`).then((r) => r.json()),
@@ -146,16 +157,16 @@ export default function CompareApp() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const qTrack = params.get("track") as TrackId | null;
+    const qTrack = params.get("track") as CompetitionTrackId | null;
     const qA = params.get("a");
     const qB = params.get("b");
     const qTab = params.get("tab") as TabId | null;
 
-    const initialTrack = qTrack && TRACKS.some((t) => t.id === qTrack) ? qTrack : "puffer-grf";
-    const meta = TRACKS.find((t) => t.id === initialTrack)!;
+    const initialTrack = qTrack && qTrack in COMPETITION_TRACKS ? qTrack : "puffer-grf";
+    const meta = COMPETITION_TRACKS[initialTrack];
     setTrack(initialTrack);
     setEpisodes(meta.defaultEpisodes);
-    setSelectedConditions(meta.conditions.slice(0, 2));
+    setSelectedConditions(meta.conditions.slice(0, 2).map((c) => c.id));
     if (qA) setPolicyA(qA);
     if (qB) setPolicyB(qB);
     if (qTab && ["run", "diff", "queue"].includes(qTab)) setTab(qTab);
@@ -170,7 +181,6 @@ export default function CompareApp() {
     loadData(track);
   }, [track, loadData]);
 
-  // Load side-by-side H2H whenever Diff tab is active and policyA/policyB selected
   const loadH2h = useCallback(async () => {
     if (!policyA || !policyB || policyA === policyB) {
       setH2h(null);
@@ -187,7 +197,6 @@ export default function CompareApp() {
     }
   }, [track, policyA, policyB]);
 
-  // Auto-poll every 1.2s when any comparison is running so live worker logs & results stream smoothly
   useEffect(() => {
     const hasRunning = comparisons.some((c) => c.status === "running" || c.status === "queued");
     if (!hasRunning) return;
@@ -202,17 +211,17 @@ export default function CompareApp() {
     if (tab === "diff") loadH2h();
   }, [tab, loadH2h]);
 
-  const handleTrackSwitch = (next: TrackId) => {
-    const meta = TRACKS.find((t) => t.id === next)!;
+  const handleTrackSwitch = (next: CompetitionTrackId) => {
+    const meta = COMPETITION_TRACKS[next];
     setTrack(next);
     setEpisodes(meta.defaultEpisodes);
-    setSelectedConditions(meta.conditions.slice(0, 2));
+    setSelectedConditions(meta.conditions.slice(0, 2).map((c) => c.id));
     setBanner(null);
   };
 
-  const toggleCondition = (cond: string) => {
+  const toggleCondition = (condId: string) => {
     setSelectedConditions((prev) =>
-      prev.includes(cond) ? (prev.length > 1 ? prev.filter((c) => c !== cond) : prev) : [...prev, cond],
+      prev.includes(condId) ? (prev.length > 1 ? prev.filter((c) => c !== condId) : prev) : [...prev, condId],
     );
   };
 
@@ -260,7 +269,7 @@ export default function CompareApp() {
           text:
             failCount > 0 && doneCount === 0 && runCount === 0
               ? data.comparisons[0]?.error || "Comparison failed"
-              : `Launched ${data.count} comparison job(s): ${doneCount} completed, ${runCount} running on worker${failCount ? `, ${failCount} failed` : ""}.`,
+              : `Started ${data.count} series: ${doneCount} completed, ${runCount} running${failCount ? `, ${failCount} failed` : ""}.`,
         });
         await loadData(track);
         if (tab === "diff") await loadH2h();
@@ -297,56 +306,62 @@ export default function CompareApp() {
     }
   };
 
-  const fmtPolLabel = (p: PolicyItem) =>
-    `${p.name}${eloMap[p.id] != null ? ` (${eloMap[p.id]})` : ""} · ${p.kind === "submission" ? "Submitted" : "Baseline"}`;
+  const fmtPolLabel = (p: PolicyItem) => {
+    const elo = eloMap[p.id] != null ? ` · ${eloMap[p.id]}` : "";
+    const tag = p.kind === "submission" ? " (submitted)" : "";
+    return `${p.name}${elo}${tag}`;
+  };
+
+  const evalChipGood = track === "puffer-ocean" || (modalStatus?.mode === "live" && modalStatus?.reachable);
+  const evalChipText =
+    track === "puffer-ocean"
+      ? "Deterministic Ocean engine"
+      : modalStatus?.mode === "live" && modalStatus?.reachable
+        ? "Cloud eval ready"
+        : "Preview runner (local)";
+
+  const runTitle = runMode === "pair" ? "1v1 series" : runMode === "vs-field" ? "1 vs field" : "Round-robin";
+  const hasReplays = Boolean(h2h?.recentMatches?.some((m) => m.replayUrl));
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Top Track Switcher & Status */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="seg flex-wrap" role="group" aria-label="Track">
-          {TRACKS.map((t) => (
-            <button key={t.id} type="button" aria-pressed={track === t.id} onClick={() => handleTrackSwitch(t.id)}>
-              {t.label}
+    <div className="flex min-w-0 flex-col gap-6">
+      {/* Track switcher (single .seg on page) + evaluator badge */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="seg max-w-full overflow-x-auto" role="group" aria-label="Track">
+          {COMPETITION_TRACK_LIST.map((id) => (
+            <button key={id} type="button" aria-pressed={track === id} onClick={() => handleTrackSwitch(id)}>
+              {COMPETITION_TRACKS[id].label}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="chip">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                track === "puffer-ocean" || modalStatus?.reachable ? "bg-good" : "bg-warn"
-              }`}
-            />
-            {track === "puffer-ocean"
-              ? "Instant deterministic runner"
-              : modalStatus?.reachable
-                ? modalStatus.mode === "simulated"
-                  ? "Eval worker ready (simulated Modal)"
-                  : "Modal cloud worker ready"
-                : "Modal worker waking / check config"}
+          <span className={`chip ${evalChipGood ? "!text-good" : "!text-warn"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${evalChipGood ? "bg-good" : "bg-warn"}`} />
+            {evalChipText}
           </span>
           <a href={`/submit/?track=${track}`} className="btn btn-primary h-8 px-3 text-xs">
-            + Submit Policy
+            Submit a policy
           </a>
         </div>
       </div>
 
-      {/* Mode Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-line pb-3">
+      {/* Underline tab bar */}
+      <div className="flex gap-6 overflow-x-auto border-b border-line" role="tablist" aria-label="Comparison view">
         {(
           [
-            ["run", "Run Comparison / Sweep"],
-            ["diff", "Side-by-Side Policy Diff"],
-            ["queue", `Eval Queue & Import (${comparisons.length})`],
+            ["run", "Run"],
+            ["diff", "Head-to-head"],
+            ["queue", `Queue & import (${comparisons.length})`],
           ] as [TabId, string][]
         ).map(([id, label]) => (
           <button
             key={id}
             type="button"
+            role="tab"
+            aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-              tab === id ? "bg-surface-2 text-fg ring-1 ring-line-strong" : "text-muted hover:text-fg"
+            className={`whitespace-nowrap border-b-2 pb-2.5 text-sm font-semibold transition-colors ${
+              tab === id ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
             }`}
           >
             {label}
@@ -366,51 +381,72 @@ export default function CompareApp() {
         </div>
       )}
 
-      {/* TAB 1: RUN COMPARISON */}
+      {/* TAB 1: RUN */}
       {tab === "run" && (
-        <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-          <form onSubmit={runComparison} className="card p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="eyebrow">Launch Evaluation</p>
-                <h2 className="h-display mt-1 text-3xl">Compare Policies</h2>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+          <form onSubmit={runComparison} className="card min-w-0 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="min-w-0">
+                <p className="eyebrow">{trackMeta.fullName}</p>
+                <h2 className="h-display mt-1 text-3xl">{runTitle}</h2>
               </div>
-              <div className="seg" role="group" aria-label="Comparison mode">
-                <button type="button" aria-pressed={runMode === "pair"} onClick={() => setRunMode("pair")}>
-                  1v1
+              <span className="font-mono text-xs text-subtle">
+                {runnerDisplayLabel(track === "puffer-ocean" ? "local-ocean" : "modal", modalStatus?.mode)}
+              </span>
+            </div>
+
+            {/* Compact mode buttons inside card body */}
+            <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Series format">
+              {(
+                [
+                  ["pair", "1v1 series"],
+                  ["vs-field", "1 vs field"],
+                  ["round-robin", "Round-robin"],
+                ] as [RunMode, string][]
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={runMode === m}
+                  onClick={() => setRunMode(m)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    runMode === m
+                      ? "border-fg bg-surface-2 text-fg dark:border-accent"
+                      : "border-line bg-transparent text-muted hover:border-line-strong hover:text-fg"
+                  }`}
+                >
+                  {label}
                 </button>
-                <button type="button" aria-pressed={runMode === "vs-field"} onClick={() => setRunMode("vs-field")}>
-                  1 vs Field
-                </button>
-                <button type="button" aria-pressed={runMode === "round-robin"} onClick={() => setRunMode("round-robin")}>
-                  Round Robin
-                </button>
-              </div>
+              ))}
             </div>
 
             {policies.length < 2 ? (
-              <div className="mt-5 rounded-xl border border-warn/30 bg-warn/5 p-4 text-sm text-muted">
+              <div className="mt-5 rounded-xl border border-line bg-bg-sunk p-4 text-sm text-muted">
                 <p>
-                  This track currently has <strong className="text-fg">{policies.length}</strong> registered polic
-                  {policies.length === 1 ? "y" : "ies"}. Upload at least 2 checkpoints on{" "}
+                  This track has <strong className="text-fg">{policies.length}</strong> registered polic
+                  {policies.length === 1 ? "y" : "ies"}.{" "}
                   <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
-                    /submit/
+                    Submit a policy
                   </a>{" "}
-                  (or import an <code className="font-mono">eval_team.py</code> JSON in the Queue &amp; Import tab) to run head-to-head comparisons.
+                  or{" "}
+                  <button type="button" onClick={() => setTab("queue")} className="font-semibold text-fg underline">
+                    import offline eval JSON
+                  </button>{" "}
+                  to compare policies here.
                 </p>
               </div>
             ) : (
               <>
                 {runMode === "pair" && (
-                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1.5 text-sm">
+                  <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+                    <label className="flex min-w-0 flex-col gap-1.5 text-sm">
                       <span className="flex items-center gap-1.5 font-semibold text-fg">
-                        <span className="h-2.5 w-2.5 rounded-full bg-red" /> Policy A (Red / Attack)
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-red" /> Policy A
                       </span>
                       <select
                         value={policyA}
                         onChange={(e) => setPolicyA(e.target.value)}
-                        className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 text-sm text-fg"
+                        className="w-full min-w-0 max-w-full truncate rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-sm text-fg"
                       >
                         {policies.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -419,14 +455,14 @@ export default function CompareApp() {
                         ))}
                       </select>
                     </label>
-                    <label className="flex flex-col gap-1.5 text-sm">
+                    <label className="flex min-w-0 flex-col gap-1.5 text-sm">
                       <span className="flex items-center gap-1.5 font-semibold text-fg">
-                        <span className="h-2.5 w-2.5 rounded-full bg-cyan" /> Policy B (Blue / Defence)
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-cyan" /> Policy B
                       </span>
                       <select
                         value={policyB}
                         onChange={(e) => setPolicyB(e.target.value)}
-                        className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 text-sm text-fg"
+                        className="w-full min-w-0 max-w-full truncate rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-sm text-fg"
                       >
                         {policies.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -440,12 +476,12 @@ export default function CompareApp() {
 
                 {runMode === "vs-field" && (
                   <div className="mt-5">
-                    <label className="flex flex-col gap-1.5 text-sm">
-                      <span className="font-semibold text-fg">Challenger Policy (plays every other policy in this track)</span>
+                    <label className="flex min-w-0 flex-col gap-1.5 text-sm">
+                      <span className="font-semibold text-fg">Challenger policy</span>
                       <select
                         value={policyA}
                         onChange={(e) => setPolicyA(e.target.value)}
-                        className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2.5 text-sm text-fg"
+                        className="w-full min-w-0 max-w-full truncate rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-sm text-fg"
                       >
                         {policies.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -455,7 +491,7 @@ export default function CompareApp() {
                       </select>
                     </label>
                     <p className="mt-2 text-xs text-subtle">
-                      Will schedule {Math.min(12, Math.max(0, policies.length - 1))} pairwise comparison(s) against all other active policies in {trackMeta.label}.
+                      Plays {Math.min(12, Math.max(0, policies.length - 1))} pairwise series against all other policies on {trackMeta.label}.
                     </p>
                   </div>
                 )}
@@ -465,23 +501,23 @@ export default function CompareApp() {
                     <p className="text-sm font-semibold text-fg">
                       Select 2–8 policies ({selectedMulti.length} selected → {(selectedMulti.length * (selectedMulti.length - 1)) / 2} pairs)
                     </p>
-                    <div className="mt-2.5 grid max-h-56 gap-2 overflow-y-auto rounded-xl border border-line bg-bg-sunk p-3 sm:grid-cols-2">
+                    <div className="mt-2.5 grid max-h-56 grid-cols-[minmax(0,1fr)] gap-2 overflow-y-auto rounded-xl border border-line bg-bg-sunk p-3 sm:grid-cols-2">
                       {policies.map((p) => {
                         const checked = selectedMulti.includes(p.id);
                         return (
                           <label
                             key={p.id}
-                            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                              checked ? "border-accent bg-surface" : "border-transparent hover:bg-surface/50"
+                            className={`flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                              checked ? "border-fg bg-surface dark:border-accent" : "border-transparent hover:bg-surface/60"
                             }`}
                           >
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleMulti(p.id)}
-                              className="accent-[var(--accent)]"
+                              className="shrink-0 accent-[var(--accent)]"
                             />
-                            <span className="truncate font-medium text-fg">{p.name}</span>
+                            <span className="min-w-0 truncate font-medium text-fg">{p.name}</span>
                             {eloMap[p.id] != null && <span className="ml-auto font-mono text-subtle">{eloMap[p.id]}</span>}
                           </label>
                         );
@@ -490,79 +526,116 @@ export default function CompareApp() {
                   </div>
                 )}
 
-                {/* Eval Parameters */}
-                <div className="mt-5 grid gap-4 sm:grid-cols-3">
-                  <label className="flex flex-col gap-1.5 text-sm">
-                    <span className="font-semibold text-fg">Episodes / Matches</span>
-                    <input
-                      type="number"
-                      min={2}
-                      max={1024}
-                      value={episodes}
-                      onChange={(e) => setEpisodes(Number(e.target.value))}
-                      className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 font-mono text-sm text-fg"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5 text-sm">
-                    <span className="font-semibold text-fg">Random Seed</span>
-                    <input
-                      type="number"
-                      value={seed}
-                      onChange={(e) => setSeed(Number(e.target.value))}
-                      className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 font-mono text-sm text-fg"
-                    />
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2 self-end pb-2.5 text-sm">
+                {/* Episode presets + side swap */}
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-subtle">Episodes:</span>
+                    {EPISODE_PRESETS[track].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={episodes === n}
+                        onClick={() => setEpisodes(n)}
+                        className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold tabular ${
+                          episodes === n
+                            ? "border-fg bg-surface-2 text-fg dark:border-accent"
+                            : "border-line text-muted hover:border-line-strong hover:text-fg"
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={swapSides}
                       onChange={(e) => setSwapSides(e.target.checked)}
                       className="h-4 w-4 accent-[var(--accent)]"
                     />
-                    <span className="font-medium text-fg">Swap sides (fair)</span>
+                    <span className="font-medium text-fg">Swap sides</span>
                   </label>
                 </div>
+                <p className="mt-1.5 text-xs text-subtle">
+                  {swapSides ? "Policy A starts red; sides swap every other episode so neither side has an edge." : "Policy A plays red on every episode."}
+                </p>
 
-                {trackMeta.conditions.length > 1 && (
-                  <div className="mt-4">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-subtle">Conditions / Scenes</span>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {trackMeta.conditions.map((cond) => {
-                        const on = selectedConditions.includes(cond);
-                        return (
-                          <button
-                            key={cond}
-                            type="button"
-                            onClick={() => toggleCondition(cond)}
-                            className={`chip cursor-pointer font-mono ${on ? "!border-accent !text-fg" : "opacity-60"}`}
-                          >
-                            {on ? "✓ " : ""}
-                            {cond}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="mt-6 flex flex-wrap items-center gap-3">
+                {/* Primary CTA right above advanced options */}
+                <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
                   <button type="submit" disabled={launching} className="btn btn-primary h-11 px-6 disabled:opacity-60">
-                    {launching ? "Launching..." : "Run Comparison"}
+                    {launching ? "Starting…" : runMode === "pair" ? "Run head-to-head" : "Run new series"}
                   </button>
                   {runMode === "pair" && policyA && policyB && policyA !== policyB && (
                     <button type="button" onClick={() => setTab("diff")} className="btn btn-ghost h-11">
-                      Inspect Side-by-Side Diff →
+                      View head-to-head →
                     </button>
                   )}
                 </div>
 
-                {/* Live Worker Progress Feed for most recently launched jobs */}
+                {/* Advanced options (conditions, custom episodes, seed) */}
+                <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
+                  <summary className="cursor-pointer text-xs font-semibold text-fg">
+                    Advanced options (scenes, custom episodes, seed)
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {trackMeta.conditions.length > 1 && (
+                      <div>
+                        <span className="text-xs font-semibold text-subtle">Evaluation scenes</span>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {trackMeta.conditions.map((cond) => {
+                            const on = selectedConditions.includes(cond.id);
+                            return (
+                              <button
+                                key={cond.id}
+                                type="button"
+                                title={cond.id}
+                                aria-pressed={on}
+                                onClick={() => toggleCondition(cond.id)}
+                                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                                  on
+                                    ? "border-fg bg-surface-2 text-fg dark:border-accent"
+                                    : "border-line-strong bg-transparent text-muted hover:text-fg"
+                                }`}
+                              >
+                                {cond.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-semibold text-fg">Custom episodes</span>
+                        <input
+                          type="number"
+                          min={2}
+                          max={1024}
+                          value={episodes}
+                          onChange={(e) => setEpisodes(Number(e.target.value))}
+                          className="w-full rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-mono text-sm text-fg"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-semibold text-fg">Random seed</span>
+                        <input
+                          type="number"
+                          value={seed}
+                          onChange={(e) => setSeed(Number(e.target.value))}
+                          className="w-full rounded-lg border border-line-strong bg-surface px-3 py-1.5 font-mono text-sm text-fg"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </details>
+
+                {/* Live output for recently launched jobs */}
                 {recentJobIds.length > 0 && (() => {
                   const activeJobs = comparisons.filter((c) => recentJobIds.includes(c.id));
                   if (!activeJobs.length) return null;
                   return (
                     <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4">
-                      <p className="eyebrow">Live Worker Output</p>
+                      <p className="eyebrow">This series</p>
                       {activeJobs.map((job) => (
                         <div key={job.id} className="rounded-xl border border-line bg-bg-sunk p-3.5 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -578,23 +651,23 @@ export default function CompareApp() {
                                     : "!text-warn animate-pulse"
                               }`}
                             >
-                              {job.status === "running" ? "running on worker…" : job.status}
+                              {job.status === "running" ? "running…" : job.status}
                             </span>
                           </div>
                           {job.status === "completed" && job.scoreA != null && (
                             <div className="mt-2">
-                              <div className="flex justify-between font-mono text-xs">
-                                <span className="text-red font-semibold">
-                                  {job.policyAName}: {job.winsA}W · {Math.round(job.scoreA * 100)}%
+                              <div className="flex flex-wrap justify-between gap-2 font-mono text-xs">
+                                <span className="font-semibold text-red">
+                                  {job.policyAName}: {job.winsA}W ({(job.scoreA * 100).toFixed(1)}%)
                                 </span>
                                 <span className="text-subtle">{job.draws}D</span>
-                                <span className="text-cyan font-semibold">
+                                <span className="font-semibold text-cyan">
                                   {job.policyBName}: {job.winsB}W
                                 </span>
                               </div>
                               <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-surface-3">
                                 <div className="bg-red" style={{ width: `${Math.round(job.scoreA * 100)}%` }} />
-                                <div className="bg-cyan flex-1" />
+                                <div className="flex-1 bg-cyan" />
                               </div>
                             </div>
                           )}
@@ -612,26 +685,28 @@ export default function CompareApp() {
             )}
           </form>
 
-          {/* Recent Comparisons Sidebar */}
-          <div className="card flex flex-col p-5">
+          {/* Recent series sidebar */}
+          <div className="card flex min-w-0 flex-col p-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="h-display text-2xl">Recent Comparisons</h3>
+              <h3 className="h-display text-2xl">Recent series</h3>
               <button type="button" onClick={() => loadData(track)} className="text-xs font-semibold text-muted hover:text-fg">
                 Refresh ↻
               </button>
             </div>
             {comparisons.length === 0 ? (
-              <p className="mt-4 text-sm text-muted">No comparisons recorded yet for {trackMeta.label}. Run one on the left to populate the live leaderboard!</p>
+              <p className="mt-4 text-sm text-muted">
+                No series recorded yet on {trackMeta.label}. Start a 1v1 series on the left or import offline eval JSON.
+              </p>
             ) : (
-              <ul className="mt-4 flex flex-col gap-2.5 overflow-y-auto max-h-[28rem]">
+              <ul className="mt-4 flex max-h-[28rem] flex-col gap-2.5 overflow-y-auto">
                 {comparisons.slice(0, 12).map((c) => (
-                  <li key={c.id} className="rounded-xl border border-line bg-bg-sunk p-3 text-xs">
+                  <li key={c.id} className="min-w-0 rounded-xl border border-line bg-bg-sunk p-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-fg truncate">
+                      <span className="min-w-0 truncate font-semibold text-fg">
                         {c.policyAName} <span className="text-subtle">vs</span> {c.policyBName}
                       </span>
                       <span
-                        className={`chip !h-5 !text-[0.65rem] ${
+                        className={`chip shrink-0 !h-5 !text-[0.65rem] ${
                           c.status === "completed"
                             ? "!text-good"
                             : c.status === "failed"
@@ -645,10 +720,10 @@ export default function CompareApp() {
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-muted">
                       <span>
                         {c.status === "completed"
-                          ? `${c.winsA}W-${c.draws}D-${c.winsB}L · ${Math.round((c.scoreA ?? 0) * 100)}%`
+                          ? `This series · ${c.episodes} eps · ${c.winsA}W–${c.draws}D–${c.winsB}L (${((c.scoreA ?? 0) * 100).toFixed(1)}%)`
                           : c.error
-                            ? c.error.slice(0, 90)
-                            : `${c.episodes} eps · ${c.runner}`}
+                            ? c.error.slice(0, 80)
+                            : `${c.episodes} eps · ${runnerDisplayLabel(c.runner, modalStatus?.mode)}`}
                       </span>
                       <button
                         type="button"
@@ -659,7 +734,7 @@ export default function CompareApp() {
                         }}
                         className="font-sans text-[0.72rem] font-semibold text-accent-text hover:underline"
                       >
-                        Diff →
+                        View head-to-head →
                       </button>
                     </div>
                   </li>
@@ -670,16 +745,16 @@ export default function CompareApp() {
         </div>
       )}
 
-      {/* TAB 2: SIDE-BY-SIDE POLICY DIFF */}
+      {/* TAB 2: HEAD-TO-HEAD DIFF */}
       {tab === "diff" && (
-        <div className="flex flex-col gap-6">
-          <div className="card grid gap-4 p-5 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end">
-            <label className="flex flex-col gap-1.5 text-sm">
+        <div className="flex min-w-0 flex-col gap-6">
+          <div className="card grid grid-cols-[minmax(0,1fr)] gap-3 p-5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] sm:items-end">
+            <label className="flex min-w-0 flex-col gap-1.5 text-sm">
               <span className="font-semibold text-fg">Policy A</span>
               <select
                 value={policyA}
                 onChange={(e) => setPolicyA(e.target.value)}
-                className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg"
+                className="w-full min-w-0 max-w-full truncate rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg"
               >
                 {policies.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -696,16 +771,16 @@ export default function CompareApp() {
                 setPolicyB(tmp);
               }}
               className="btn btn-ghost h-10 px-3 text-xs"
-              title="Swap sides"
+              title="Swap A and B"
             >
               ⇄
             </button>
-            <label className="flex flex-col gap-1.5 text-sm">
+            <label className="flex min-w-0 flex-col gap-1.5 text-sm">
               <span className="font-semibold text-fg">Policy B</span>
               <select
                 value={policyB}
                 onChange={(e) => setPolicyB(e.target.value)}
-                className="rounded-lg border border-line-strong bg-bg-sunk px-3 py-2 text-sm text-fg"
+                className="w-full min-w-0 max-w-full truncate rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg"
               >
                 {policies.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -723,18 +798,17 @@ export default function CompareApp() {
               disabled={launching || !policyA || !policyB || policyA === policyB}
               className="btn btn-primary h-10 text-xs disabled:opacity-50"
             >
-              {launching ? "Running..." : "Run Fresh Series"}
+              {launching ? "Running…" : "Run new series"}
             </button>
           </div>
 
           {loadingH2h ? (
-            <div className="card p-8 text-center text-sm text-muted">Computing head-to-head comparison…</div>
+            <div className="card p-8 text-center text-sm text-muted">Loading head-to-head record…</div>
           ) : !h2h ? (
             <div className="card p-8 text-center text-sm text-muted">Select two distinct policies above to compare them side by side.</div>
           ) : (
             <>
-              {/* Scoreboard summary */}
-              <div className="grid gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
                 <div className="card p-5">
                   <p className="eyebrow">Policy A</p>
                   <h3 className="h-display mt-1 text-3xl text-red">{h2h.policyA?.name || policyA}</h3>
@@ -742,85 +816,84 @@ export default function CompareApp() {
                     {h2h.policyA ? `${h2h.policyA.elo} Elo` : "Unrated"}
                   </p>
                   {h2h.policyA && (
-                    <p className="text-xs text-subtle font-mono">
+                    <p className="font-mono text-xs text-subtle">
                       95% CI: {h2h.policyA.lo}–{h2h.policyA.hi} · {h2h.policyA.games} eps
                     </p>
                   )}
                 </div>
 
                 <div className="card flex flex-col justify-center p-5 text-center">
-                  <p className="eyebrow">Direct Head-to-Head</p>
+                  <p className="eyebrow">All head-to-head meetings</p>
                   {h2h.direct.episodes > 0 ? (
                     <>
-                      <p className="mt-1 font-mono text-3xl font-bold tabular">
-                        {h2h.direct.winsA}–{h2h.direct.draws}–{h2h.direct.winsB}
+                      <p className="mt-1 font-mono text-2xl font-bold tabular">
+                        {h2h.direct.winsA}W – {h2h.direct.draws}D – {h2h.direct.winsB}L
                       </p>
                       <p className="mt-1 text-xs text-muted">
-                        Policy A score share:{" "}
-                        <strong className="font-mono text-fg">{Math.round((h2h.direct.scoreA ?? 0) * 100)}%</strong> across{" "}
-                        {h2h.direct.episodes} episodes
+                        <strong className="text-fg">{h2h.policyA?.name || policyA}</strong> score share:{" "}
+                        <strong className="font-mono text-fg">{((h2h.direct.scoreA ?? 0) * 100).toFixed(1)}%</strong> across{" "}
+                        {h2h.direct.episodes.toLocaleString("en-US")} episodes
                       </p>
                       <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-surface-3">
                         <div className="bg-red" style={{ width: `${Math.round((h2h.direct.scoreA ?? 0.5) * 100)}%` }} />
-                        <div className="bg-cyan flex-1" />
+                        <div className="flex-1 bg-cyan" />
                       </div>
                       <div className="mt-2 flex justify-between font-mono text-[0.7rem] text-subtle">
-                        <span>As Red: {h2h.direct.asRed.score != null ? `${Math.round(h2h.direct.asRed.score * 100)}%` : "—"}</span>
-                        <span>As Blue: {h2h.direct.asBlue.score != null ? `${Math.round(h2h.direct.asBlue.score * 100)}%` : "—"}</span>
+                        <span>As red: {h2h.direct.asRed.score != null ? `${(h2h.direct.asRed.score * 100).toFixed(1)}%` : "—"}</span>
+                        <span>As blue: {h2h.direct.asBlue.score != null ? `${(h2h.direct.asBlue.score * 100).toFixed(1)}%` : "—"}</span>
                       </div>
                     </>
                   ) : (
-                    <p className="mt-2 text-sm text-muted">No direct matches yet. Click “Run Fresh Series” above!</p>
+                    <p className="mt-2 text-sm text-muted">No direct meetings yet. Click “Run new series” above.</p>
                   )}
                   {h2h.eloDiff != null && (
-                    <p className="mt-2 font-mono text-xs text-subtle">
-                      Elo Δ: {h2h.eloDiff > 0 ? `+${h2h.eloDiff}` : h2h.eloDiff} (expected win{" "}
+                    <p className="mt-2.5 border-t border-line pt-2 font-mono text-[0.72rem] text-subtle">
+                      Model prediction: Elo Δ {h2h.eloDiff > 0 ? `+${h2h.eloDiff}` : h2h.eloDiff} (expected{" "}
                       {Math.round((h2h.expectedWinProb ?? 0.5) * 100)}%)
                     </p>
                   )}
                 </div>
 
-                <div className="card p-5 text-right">
+                <div className="card p-5 md:text-right">
                   <p className="eyebrow">Policy B</p>
                   <h3 className="h-display mt-1 text-3xl text-cyan">{h2h.policyB?.name || policyB}</h3>
                   <p className="mt-2 font-mono text-2xl font-bold tabular">
                     {h2h.policyB ? `${h2h.policyB.elo} Elo` : "Unrated"}
                   </p>
                   {h2h.policyB && (
-                    <p className="text-xs text-subtle font-mono">
+                    <p className="font-mono text-xs text-subtle">
                       95% CI: {h2h.policyB.lo}–{h2h.policyB.hi} · {h2h.policyB.games} eps
                     </p>
                   )}
                 </div>
               </div>
 
-              {/* Per-condition breakdown */}
               {h2h.byCondition.length > 0 && (
                 <div className="card overflow-x-auto">
                   <div className="border-b border-line px-4 py-3">
-                    <h3 className="h-display text-2xl">Breakdown by Condition / Scene</h3>
+                    <h3 className="h-display text-2xl">Breakdown by scene</h3>
                   </div>
-                  <table className="table-pitch">
+                  <table className="table-pitch min-w-[520px]">
                     <thead>
                       <tr>
-                        <th className="!pl-4">Condition</th>
+                        <th className="!pl-4">Scene</th>
                         <th className="text-right">Episodes</th>
-                        <th className="text-right">A Wins</th>
+                        <th className="text-right">{h2h.policyA?.name || "A"} wins</th>
                         <th className="text-right">Draws</th>
-                        <th className="text-right">B Wins</th>
-                        <th className="text-right !pr-4">A Score %</th>
+                        <th className="text-right">{h2h.policyB?.name || "B"} wins</th>
+                        <th className="text-right !pr-4">A score</th>
                       </tr>
                     </thead>
                     <tbody>
                       {h2h.byCondition.map((row) => (
                         <tr key={row.condition}>
-                          <td className="!pl-4 font-mono text-xs">{row.condition}</td>
-                          <td className="text-right font-mono tabular">{row.games}</td>
-                          <td className="text-right font-mono tabular text-good">{row.winsA}</td>
-                          <td className="text-right font-mono tabular text-muted">{row.draws}</td>
-                          <td className="text-right font-mono tabular text-bad">{row.winsB}</td>
-                          <td className="text-right font-mono font-semibold tabular !pr-4">
-                            {Math.round(row.scoreA * 100)}%
+                          <td className="!pl-4 align-middle font-mono text-xs">{prettyCondition(row.condition)}</td>
+                          <td className="align-middle text-right font-mono tabular">{row.games}</td>
+                          <td className="align-middle text-right font-mono tabular text-good">{row.winsA}</td>
+                          <td className="align-middle text-right font-mono tabular text-muted">{row.draws}</td>
+                          <td className="align-middle text-right font-mono tabular text-bad">{row.winsB}</td>
+                          <td className="align-middle text-right font-mono font-semibold tabular !pr-4">
+                            {(row.scoreA * 100).toFixed(1)}%
                           </td>
                         </tr>
                       ))}
@@ -829,42 +902,45 @@ export default function CompareApp() {
                 </div>
               )}
 
-              {/* Direct matches list */}
               {h2h.recentMatches.length > 0 && (
                 <div className="card overflow-x-auto">
                   <div className="border-b border-line px-4 py-3">
-                    <h3 className="h-display text-2xl">Recent Direct Matches</h3>
+                    <h3 className="h-display text-2xl">Recent direct matches</h3>
                   </div>
-                  <table className="table-pitch text-xs">
+                  <table className="table-pitch min-w-[480px] text-xs">
                     <thead>
                       <tr>
-                        <th className="!pl-4">Condition</th>
-                        <th>A Side</th>
+                        <th className="!pl-4">Scene</th>
+                        <th>A side</th>
                         <th className="text-right">Score (A–B)</th>
                         <th className="text-right">Episodes</th>
-                        <th className="text-right">Seed</th>
-                        <th className="text-right !pr-4">Replay</th>
+                        <th className={`text-right ${hasReplays ? "" : "!pr-4"}`}>Seed</th>
+                        {hasReplays && <th className="text-right !pr-4">Replay</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {h2h.recentMatches.slice(0, 20).map((m) => (
                         <tr key={m.id}>
-                          <td className="!pl-4 font-mono">{m.condition || "—"}</td>
-                          <td className="uppercase font-mono">{m.sideA}</td>
-                          <td className="text-right font-mono font-semibold tabular">
+                          <td className="!pl-4 align-middle font-mono">{m.condition ? prettyCondition(m.condition) : "—"}</td>
+                          <td className="align-middle font-mono uppercase">{m.sideA}</td>
+                          <td className="align-middle text-right font-mono font-semibold tabular">
                             {m.goalsA} – {m.goalsB}
                           </td>
-                          <td className="text-right font-mono tabular">{m.weight}</td>
-                          <td className="text-right font-mono text-subtle">{m.seed ?? "—"}</td>
-                          <td className="text-right !pr-4">
-                            {m.replayUrl ? (
-                              <a href={m.replayUrl} className="font-semibold text-accent-text hover:underline">
-                                Watch →
-                              </a>
-                            ) : (
-                              <span className="text-subtle">—</span>
-                            )}
+                          <td className="align-middle text-right font-mono tabular">{m.weight}</td>
+                          <td className={`align-middle text-right font-mono text-subtle ${hasReplays ? "" : "!pr-4"}`}>
+                            {m.seed ?? "—"}
                           </td>
+                          {hasReplays && (
+                            <td className="align-middle text-right !pr-4">
+                              {m.replayUrl ? (
+                                <a href={m.replayUrl} className="font-semibold text-accent-text hover:underline">
+                                  Watch →
+                                </a>
+                              ) : (
+                                <span className="text-subtle">—</span>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -878,13 +954,14 @@ export default function CompareApp() {
 
       {/* TAB 3: QUEUE & IMPORT */}
       {tab === "queue" && (
-        <div className="flex flex-col gap-6">
-          {/* Import JSON card */}
+        <div className="flex min-w-0 flex-col gap-6">
           <form onSubmit={handleImportJson} className="card p-5">
-            <p className="eyebrow">HPC / Local Sync</p>
-            <h3 className="h-display mt-1 text-2xl">Import Eval JSON (eval_team.py or attack_vs_defence.py)</h3>
+            <p className="eyebrow">Cluster / offline sync</p>
+            <h3 className="h-display mt-1 text-2xl">Import offline eval JSON</h3>
             <p className="mt-1.5 text-sm text-muted">
-              Already ran head-to-head evaluations on NYU Torch or a local GPU? Drop the JSON output here to register the checkpoints and update the live Elo ladder immediately.
+              Supports <code className="font-mono text-xs">eval_team.py</code>, Isaac Sim{" "}
+              <code className="font-mono text-xs">xplay_*.json</code> cross-play logs, and GRF{" "}
+              <code className="font-mono text-xs">attack_vs_defence.py</code> JSON outputs. Imported results update the Bradley–Terry Elo ladder immediately.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <input
@@ -894,28 +971,27 @@ export default function CompareApp() {
                 className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
               />
               <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
-                {importing ? "Importing..." : "Import into Leaderboard"}
+                {importing ? "Importing…" : "Import into leaderboard"}
               </button>
             </div>
           </form>
 
-          {/* Full Queue Table */}
           <div className="card overflow-x-auto">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <h3 className="h-display text-2xl">Evaluation Queue ({trackMeta.label})</h3>
+              <h3 className="h-display text-2xl">Evaluation queue ({trackMeta.label})</h3>
               <button type="button" onClick={() => loadData(track)} className="btn btn-ghost h-8 px-3 text-xs">
                 Refresh ↻
               </button>
             </div>
-            <table className="table-pitch text-xs">
+            <table className="table-pitch min-w-[540px] text-xs">
               <thead>
                 <tr>
-                  <th className="!pl-4">Job</th>
+                  <th className="!pl-4">Series</th>
                   <th>Matchup</th>
-                  <th>Runner</th>
+                  <th>Evaluator</th>
                   <th>Status</th>
-                  <th className="text-right">Result (A-D-B)</th>
-                  <th className="text-right !pr-4">Score %</th>
+                  <th className="text-right">A W–D–L</th>
+                  <th className="text-right !pr-4">A score</th>
                 </tr>
               </thead>
               <tbody>
@@ -928,16 +1004,16 @@ export default function CompareApp() {
                 ) : (
                   comparisons.map((c) => (
                     <tr key={c.id}>
-                      <td className="!pl-4 font-mono text-subtle">{c.id}</td>
-                      <td>
+                      <td className="!pl-4 align-middle font-mono text-subtle">{c.id}</td>
+                      <td className="align-middle">
                         <div className="font-semibold text-fg">
                           {c.policyAName} <span className="text-subtle">vs</span> {c.policyBName}
                         </div>
                         {c.error && <div className="mt-1 font-mono text-[0.7rem] text-bad">{c.error}</div>}
-                        {c.logs && !c.error && <div className="mt-1 font-mono text-[0.7rem] text-subtle">{c.logs}</div>}
+                        {c.logs && !c.error && <div className="mt-1 font-mono text-[0.7rem] text-subtle">{c.logs.split("\n").slice(-1)[0]}</div>}
                       </td>
-                      <td className="font-mono">{c.runner}</td>
-                      <td>
+                      <td className="align-middle font-mono">{runnerDisplayLabel(c.runner, modalStatus?.mode)}</td>
+                      <td className="align-middle">
                         <span
                           className={`chip !h-5 !text-[0.65rem] ${
                             c.status === "completed"
@@ -950,11 +1026,11 @@ export default function CompareApp() {
                           {c.status}
                         </span>
                       </td>
-                      <td className="text-right font-mono tabular">
-                        {c.status === "completed" ? `${c.winsA}-${c.draws}-${c.winsB}` : `${c.episodes} eps`}
+                      <td className="align-middle text-right font-mono tabular">
+                        {c.status === "completed" ? `${c.winsA}–${c.draws}–${c.winsB}` : `${c.episodes} eps`}
                       </td>
-                      <td className="text-right font-mono font-semibold tabular !pr-4">
-                        {c.scoreA != null ? `${Math.round(c.scoreA * 100)}%` : "—"}
+                      <td className="align-middle text-right font-mono font-semibold tabular !pr-4">
+                        {c.scoreA != null ? `${(c.scoreA * 100).toFixed(1)}%` : "—"}
                       </td>
                     </tr>
                   ))

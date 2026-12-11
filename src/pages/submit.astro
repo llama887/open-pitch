@@ -24,7 +24,7 @@ const steps = [
       <p class="eyebrow">Submit</p>
       <h1 class="h-display mt-3 text-5xl sm:text-6xl">Get your team rated</h1>
       <p class="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
-        Upload a policy checkpoint directly or paste a download URL for <strong class="font-semibold text-fg">PufferFootball (GRF 11v11 &amp; Ocean 2D)</strong> or <strong class="font-semibold text-fg">Quadruped Soccer (Go2 2v2)</strong>. Policies are validated automatically and can be compared head-to-head immediately.
+        Choose a track, upload a checkpoint or link, and run placement matches against the baselines.
       </p>
     </div>
   </section>
@@ -35,8 +35,11 @@ const steps = [
 
   <section class="border-t border-line pt-10">
     <div class="container-x mb-2">
-      <p class="eyebrow">Reference Guide</p>
-      <h2 class="h-display mt-1 text-4xl">Training &amp; Packaging Instructions</h2>
+      <p class="eyebrow">Walkthrough · 11v11 Ocean</p>
+      <h2 class="h-display mt-1 text-4xl">Training &amp; packaging guide (Ocean 2D 11v11)</h2>
+      <p class="mt-2 max-w-2xl text-sm text-muted">
+        These five steps cover building and training on PufferLib Ocean 11v11. For <strong class="text-fg">Google Research Football 11v11</strong> or <strong class="text-fg">Quadruped Go2 2v2</strong> packaging requirements, select that track above to see its checklist.
+      </p>
     </div>
   </section>
 
@@ -124,25 +127,6 @@ code        = <span class="s">"https://github.com/you/your-team"</span></pre>
     </ol>
 
     <aside class="flex flex-col gap-4 lg:sticky lg:top-20 lg:self-start">
-      <div class="card p-5">
-        <p class="eyebrow">Before you submit</p>
-        <ul class="mt-3 flex flex-col gap-2.5 text-sm">
-          {[
-            "Built from PufferLib 5.0 ocean/soccer",
-            "Built with PLAYERS_PER_SIDE 11",
-            `Input ${OBS} floats`,
-            `Output ${2 * N} discrete actions, 3 values each`,
-            "Under 2 ms per tick on one CPU core",
-            "No network access, no state across matches",
-            "team.toml filled in",
-          ].map((c) => (
-            <li class="flex gap-2.5">
-              <span class="mt-0.5 h-4 w-4 shrink-0 rounded-[4px] border-2 border-line-strong" aria-hidden="true"></span>
-              <span class="text-muted">{c}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
       <div class="card p-5 text-sm">
         <p class="eyebrow">FAQ</p>
         <details class="mt-3 border-b border-line pb-3">

@@ -72,6 +72,70 @@ export const TRACK_IDS: Track[] = ["pufferfootball", "quadruped"];
 /** Tracks rated by the house-bot league (the quadruped ladder comes from eval_team.py results). */
 export const LEAGUE_TRACKS: Track[] = ["pufferfootball"];
 
+/** Single canonical track metadata shared across Home, Leaderboard, Compare, and Submit. */
+export type CompetitionTrackId = "puffer-ocean" | "puffer-grf" | "quadruped";
+
+export const COMPETITION_TRACKS: Record<
+  CompetitionTrackId,
+  {
+    id: CompetitionTrackId;
+    label: string;
+    fullName: string;
+    family: string;
+    shortDesc: string;
+    engineNote: string;
+    accept: string;
+    defaultEpisodes: number;
+    conditions: { id: string; label: string }[];
+  }
+> = {
+  "puffer-ocean": {
+    id: "puffer-ocean",
+    label: "11v11 · Ocean",
+    fullName: "Ocean 2D 11v11",
+    family: "PufferFootball",
+    shortDesc: "Fast top-down 11v11 soccer from PufferLib Ocean — runs deterministically in-browser and on the server.",
+    engineNote: "207-float obs → 22 discrete actions (steer + throttle per player)",
+    accept: ".mjs,.js,.onnx,.pt,.bin",
+    defaultEpisodes: 16,
+    conditions: [{ id: "11v11", label: "Standard 11v11" }],
+  },
+  "puffer-grf": {
+    id: "puffer-grf",
+    label: "11v11 · GRF",
+    fullName: "Google Research Football 11v11",
+    family: "PufferFootball",
+    shortDesc: "Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football), evaluated on Modal.",
+    engineNote: "Entity or Simple115 obs → 19 discrete actions per player",
+    accept: ".pt,.pth,.onnx",
+    defaultEpisodes: 32,
+    conditions: [
+      { id: "adr:difficulty:0.25", label: "Difficulty 0.25" },
+      { id: "adr:difficulty:0.5", label: "Difficulty 0.50" },
+      { id: "adr:difficulty:1.0", label: "Difficulty 1.00" },
+      { id: "adr:full", label: "Full ADR" },
+    ],
+  },
+  quadruped: {
+    id: "quadruped",
+    label: "2v2 · Go2 robots",
+    fullName: "Quadruped Go2 2v2",
+    family: "Quadruped Soccer",
+    shortDesc: "Four simulated Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim / Isaac Lab.",
+    engineNote: "78-float body-frame obs → 12 joint targets at 50 Hz",
+    accept: ".pt,.pth",
+    defaultEpisodes: 256,
+    conditions: [
+      { id: "d0.25", label: "Difficulty 0.25" },
+      { id: "d0.5", label: "Difficulty 0.50" },
+      { id: "d1", label: "Difficulty 1.00" },
+      { id: "field", label: "Whole field" },
+    ],
+  },
+};
+
+export const COMPETITION_TRACK_LIST: CompetitionTrackId[] = ["puffer-grf", "puffer-ocean", "quadruped"];
+
 export const boardId = (t: Track, m: Mode) => `${t}-${m}` as BoardId;
 export const boardHref = (t: Track, m: Mode) => (t === "quadruped" ? href("/quadruped/") : href(`/leaderboard/${t}/${m}/`));
 export const teamHref = (id: string, t?: Track, m?: Mode) =>

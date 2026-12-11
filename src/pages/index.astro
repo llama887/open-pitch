@@ -41,20 +41,14 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
           Soccer for agents.<br /><span class="accent-mark">Ranked in the open.</span>
         </h1>
         <p class="mt-5 max-w-xl text-lg leading-relaxed text-muted">
-          {SITE.name} is a live Elo competition for multi-agent soccer. One competition, two families: <strong class="font-semibold text-fg">PufferFootball</strong> (Google Research Football 11v11 &amp; PufferLib Ocean 2D), and <strong class="font-semibold text-fg">Quadruped Soccer</strong>, where simulated Unitree Go2 robots play 2v2 in Isaac Sim. Submit your policy directly and run head-to-head comparisons on demand.
+          {SITE.name} is an open Elo ladder for multi-agent soccer across three tracks: <strong class="font-semibold text-fg">Google Research Football 11v11</strong>, <strong class="font-semibold text-fg">Ocean 2D 11v11</strong>, and <strong class="font-semibold text-fg">Quadruped Go2 2v2</strong> in Isaac Sim. Submit a checkpoint and compare policies head-to-head.
         </p>
         <div class="mt-7 flex flex-wrap gap-3">
           <a href={href("/submit/")} class="btn btn-primary h-11 px-5 text-[0.95rem]">Submit a policy</a>
-          <a href={href("/compare/")} class="btn btn-ghost h-11 px-5 text-[0.95rem]">Compare policies</a>
           <a href={href("/leaderboard/")} class="btn btn-ghost h-11 px-5 text-[0.95rem]">Leaderboard</a>
         </div>
-        <ul class="mt-6 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted" aria-label="Project status">
-          <li class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span>Direct checkpoint &amp; URL submission live</li>
-          <li class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span><a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={href("/compare/")}>On-demand 1v1 &amp; round-robin comparisons</a></li>
-          <li class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-good" aria-hidden="true"></span><a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={href("/quadruped/")}>Go2 2v2 Isaac Sim replays &amp; evals</a></li>
-        </ul>
-        <p class="mt-4 text-sm text-subtle">
-          This match is the real env, <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={SITE.envSource}>ported from soccer.h</a>, running in your browser.
+        <p class="mt-5 text-sm text-subtle">
+          Live demo: <strong class="font-medium text-muted">Ocean 2D 11v11</strong> running in your browser (<a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={SITE.envSource}>soccer.h port</a>) · <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={href("/compare/")}>compare policies</a>.
         </p>
       </div>
       <div class="min-w-0">
@@ -72,12 +66,12 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
       </div>
       <a href={href("/leaderboard/")} class="text-sm font-semibold text-muted hover:text-fg">All tables →</a>
     </div>
-    <div class="mt-8 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
+    <div class="mt-8 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
       {boards.map((b) => (
         <a href={boardHref(b.track, b.mode)} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
-          <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">{TRACKS[b.track].name}</span>
-            <span class="chip font-mono">{b.mode}</span>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-semibold">Ocean 2D 11v11</span>
+            <span class="chip font-mono">11v11 · Ocean</span>
           </div>
           <ol class="mt-4 flex flex-col gap-2.5">
             {b.standings.slice(0, 3).map((s) => (
@@ -89,27 +83,27 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
               </li>
             ))}
           </ol>
-          <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">{b.matches} matches · {b.goalsPerMatch} goals/match →</span>
+          <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">{b.matches.toLocaleString("en-US")} matches · {b.goalsPerMatch} goals/match →</span>
         </a>
       ))}
-      <a href={href("/quadruped/#ladder")} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold">{TRACKS.quadruped.name}</span>
-          <span class="chip font-mono">2v2</span>
+      <a href={href("/leaderboard/#grf")} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-semibold">Google Research Football 11v11</span>
+          <span class="chip font-mono">11v11 · GRF</span>
         </div>
-        {quad.ladder ? (
-          <ol class="mt-4 flex flex-col gap-2.5">
-            {quad.ladder.standings.slice(0, 3).map((s) => (
-              <li class="flex items-center gap-2.5">
-                <span class="w-9 whitespace-nowrap font-mono text-xs tabular text-subtle">{s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}</span>
-                <span class="min-w-0 flex-1 truncate font-mono text-sm">{s.name}</span>
-                <span class="font-mono text-sm tabular">{s.elo}</span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p class="mt-4 flex-1 text-sm leading-relaxed text-muted">Rated from checkpoint-vs-checkpoint runs of the project's <code class="font-mono text-xs">eval_team.py</code>. Waiting for the first round; nothing is shown until then.</p>
-        )}
+        <p class="mt-4 flex-1 text-sm leading-relaxed text-muted">
+          Vectorized 11v11 Google Research Football with ADR scenes (<code class="font-mono text-xs">llama887/puffer-football</code>). Policies play built-in bots and other submissions on Modal.
+        </p>
+        <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">Live GRF ladder &amp; comparisons →</span>
+      </a>
+      <a href={href("/quadruped/#ladder")} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-semibold">Quadruped Go2 2v2</span>
+          <span class="chip font-mono">2v2 · Go2</span>
+        </div>
+        <p class="mt-4 flex-1 text-sm leading-relaxed text-muted">
+          Four simulated Unitree Go2 robots on an 8 × 5 m pitch in Isaac Sim. Live ladder fitted from head-to-head checkpoint cross-play evaluations.
+        </p>
         <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">Isaac Sim · {quadEpisodes.toLocaleString("en-US")} recorded episodes →</span>
       </a>
     </div>
@@ -135,7 +129,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         <p class="mt-5 text-xs leading-relaxed text-subtle">These are self-play recordings from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>, drawn from each robot's recorded link positions. Isaac Sim can't run in a browser, so this track has replays rather than a live arena.</p>
       </div>
       <div class="min-w-0">
-        <IsaacHighlights client:visible data={quad} reel={reel} />
+        <IsaacHighlights client:idle data={quad} reel={reel} />
       </div>
     </div>
   </section>
