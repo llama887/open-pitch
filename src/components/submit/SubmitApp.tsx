@@ -152,6 +152,10 @@ export default function SubmitApp() {
     return () => clearInterval(timer);
   }, [result]);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("openpitch:track", { detail: track }));
+  }, [track]);
+
   const handleTrackChange = (next: CompetitionTrackId) => {
     setTrack(next);
     setControlArm(TRACK_DETAILS[next].defaultFormat);

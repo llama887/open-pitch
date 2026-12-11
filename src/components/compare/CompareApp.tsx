@@ -207,6 +207,28 @@ export default function CompareApp() {
     return () => clearInterval(timer);
   }, [comparisons, track, tab, loadData, loadH2h]);
 
+  // Keep the status banner synced once launched jobs finish
+  useEffect(() => {
+    if (recentJobIds.length === 0) return;
+    const tracked = comparisons.filter((c) => recentJobIds.includes(c.id));
+    if (tracked.length === 0) return;
+    const done = tracked.filter((c) => c.status === "completed").length;
+    const failed = tracked.filter((c) => c.status === "failed").length;
+    const running = tracked.filter((c) => c.status === "running" || c.status === "queued").length;
+    if (running === 0) {
+      const anySim = tracked.some((c) => c.modalCallId?.startsWith("sim-"));
+      setBanner({
+        kind: failed > 0 && done === 0 ? "err" : "ok",
+        text:
+          failed > 0 && done === 0
+            ? tracked[0]?.error || "Comparison failed"
+            : anySim
+              ? `Completed ${done}/${tracked.length} preview series (unrated — official ladder unchanged).`
+              : `Completed ${done}/${tracked.length} series${failed ? `, ${failed} failed` : ""}.`,
+      });
+    }
+  }, [comparisons, recentJobIds]);
+
   useEffect(() => {
     if (tab === "diff") loadH2h();
   }, [tab, loadH2h]);
@@ -656,11 +678,13 @@ export default function CompareApp() {
                           </div>
                           {job.status === "completed" && job.scoreA != null && (
                             <div className="mt-2">
-                              <div className="flex flex-wrap justify-between gap-2 font-mono text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
                                 <span className="font-semibold text-red">
-                                  {job.policyAName}: {job.winsA}W ({(job.scoreA * 100).toFixed(1)}%)
+                                  {job.policyAName}: {job.winsA}W
                                 </span>
-                                <span className="text-subtle">{job.draws}D</span>
+                                <span className="text-subtle">
+                                  {job.draws}D · A score share {(job.scoreA * 100).toFixed(1)}%
+                                </span>
                                 <span className="font-semibold text-cyan">
                                   {job.policyBName}: {job.winsB}W
                                 </span>
@@ -809,9 +833,9 @@ export default function CompareApp() {
           ) : (
             <>
               <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
-                <div className="card p-5">
+                <div className="card min-w-0 p-5">
                   <p className="eyebrow">Policy A</p>
-                  <h3 className="h-display mt-1 text-3xl text-red">{h2h.policyA?.name || policyA}</h3>
+                  <h3 className="h-display mt-1 break-words text-2xl text-red lg:text-3xl">{h2h.policyA?.name || policyA}</h3>
                   <p className="mt-2 font-mono text-2xl font-bold tabular">
                     {h2h.policyA ? `${h2h.policyA.elo} Elo` : "Unrated"}
                   </p>
@@ -822,14 +846,14 @@ export default function CompareApp() {
                   )}
                 </div>
 
-                <div className="card flex flex-col justify-center p-5 text-center">
+                <div className="card flex min-w-0 flex-col justify-center p-5 text-center">
                   <p className="eyebrow">All head-to-head meetings</p>
                   {h2h.direct.episodes > 0 ? (
                     <>
                       <p className="mt-1 font-mono text-2xl font-bold tabular">
                         {h2h.direct.winsA}W – {h2h.direct.draws}D – {h2h.direct.winsB}L
                       </p>
-                      <p className="mt-1 text-xs text-muted">
+                      <p className="mt-1 break-words text-xs text-muted">
                         <strong className="text-fg">{h2h.policyA?.name || policyA}</strong> score share:{" "}
                         <strong className="font-mono text-fg">{((h2h.direct.scoreA ?? 0) * 100).toFixed(1)}%</strong> across{" "}
                         {h2h.direct.episodes.toLocaleString("en-US")} episodes
@@ -854,9 +878,9 @@ export default function CompareApp() {
                   )}
                 </div>
 
-                <div className="card p-5 md:text-right">
+                <div className="card min-w-0 p-5 md:text-right">
                   <p className="eyebrow">Policy B</p>
-                  <h3 className="h-display mt-1 text-3xl text-cyan">{h2h.policyB?.name || policyB}</h3>
+                  <h3 className="h-display mt-1 break-words text-2xl text-cyan lg:text-3xl">{h2h.policyB?.name || policyB}</h3>
                   <p className="mt-2 font-mono text-2xl font-bold tabular">
                     {h2h.policyB ? `${h2h.policyB.elo} Elo` : "Unrated"}
                   </p>
@@ -869,18 +893,22 @@ export default function CompareApp() {
               </div>
 
               {h2h.byCondition.length > 0 && (
-                <div className="card overflow-x-auto">
-                  <div className="border-b border-line px-4 py-3">
+                <div className="card min-w-0 overflow-x-auto">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
                     <h3 className="h-display text-2xl">Breakdown by scene</h3>
+                    <p className="text-xs text-subtle">
+                      <span className="font-semibold text-red">A</span> = {h2h.policyA?.name || policyA} ·{" "}
+                      <span className="font-semibold text-cyan">B</span> = {h2h.policyB?.name || policyB}
+                    </p>
                   </div>
-                  <table className="table-pitch min-w-[520px]">
+                  <table className="table-pitch w-full">
                     <thead>
                       <tr>
                         <th className="!pl-4">Scene</th>
                         <th className="text-right">Episodes</th>
-                        <th className="text-right">{h2h.policyA?.name || "A"} wins</th>
+                        <th className="text-right" title={h2h.policyA?.name || policyA}>A wins</th>
                         <th className="text-right">Draws</th>
-                        <th className="text-right">{h2h.policyB?.name || "B"} wins</th>
+                        <th className="text-right" title={h2h.policyB?.name || policyB}>B wins</th>
                         <th className="text-right !pr-4">A score</th>
                       </tr>
                     </thead>

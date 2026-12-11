@@ -225,13 +225,19 @@ export function seedInitialData(): void {
     );
   }
 
-  // Clean up any legacy synthetic seed matches and placeholder baseline policies so only real evaluations appear
+  // Clean up any legacy synthetic seed matches, smoke tests, and placeholder policies so only real evaluations appear
   db.exec(`
     DELETE FROM matches WHERE id LIKE 'seed-grf-%' OR id LIKE 'seed-quad-%';
+    DELETE FROM matches WHERE comparison_id = 'cmp-2342e7e2';
+    DELETE FROM comparisons WHERE id = 'cmp-2342e7e2';
+    UPDATE comparisons SET rated = 0
+      WHERE COALESCE(modal_call_id, '') LIKE 'sim-%'
+         OR COALESCE(details_json, '') LIKE '%"simulated":true%';
     DELETE FROM matches WHERE policy_a_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1')
       OR policy_b_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1');
     DELETE FROM comparisons WHERE policy_a_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1')
       OR policy_b_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1');
+    DELETE FROM policies WHERE id LIKE '%-e2e-check-%';
     DELETE FROM policies WHERE id IN (
       'grf-adr-selfplay-v2', 'grf-baseline-ppo-v1',
       'quad-pilot2-velocity-it32500', 'quad-pilot9-velocity-it9600',
@@ -285,7 +291,14 @@ export function getRatedMatchesByTrack(track: TrackId): MatchRow[] {
       FROM matches m
       LEFT JOIN comparisons c ON m.comparison_id = c.id
       WHERE m.track = ?
-        AND (c.id IS NULL OR (c.runner != 'simulated' AND c.rated = 1))
+        AND (
+          c.id IS NULL
+          OR (
+            c.rated = 1
+            AND COALESCE(c.modal_call_id, '') NOT LIKE 'sim-%'
+            AND COALESCE(c.details_json, '') NOT LIKE '%"simulated":true%'
+          )
+        )
       ORDER BY m.created_at DESC
     `)
     .all(track) as unknown as MatchRow[];

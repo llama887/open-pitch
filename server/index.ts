@@ -336,12 +336,12 @@ async function launchComparisonJob(opts: {
     return getComparison(id)!;
   }
 
-  // Dispatch to real Modal cloud evaluator if configured, otherwise run realistic black-box delayed simulator
+  // Dispatch to real Modal cloud evaluator if configured, otherwise run unrated local preview simulator
   if (!isModalConfigured()) {
     const simCallId = `sim-${randomUUID().slice(0, 10)}`;
-    db.prepare("UPDATE comparisons SET status = 'running', modal_call_id = ?, logs = ? WHERE id = ?").run(
+    db.prepare("UPDATE comparisons SET status = 'running', rated = 0, modal_call_id = ?, logs = ? WHERE id = ?").run(
       simCallId,
-      `Queued on black-box eval worker (${runner}) · call ${simCallId}`,
+      `Queued on preview runner (${runner}, unrated) · call ${simCallId}`,
       id,
     );
     const freshComp = getComparison(id)!;

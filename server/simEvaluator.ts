@@ -237,7 +237,7 @@ export function startSimulatedModalJob(opts: {
 
     const overall = +((totalW + 0.5 * totalD) / Math.max(1, totalEp)).toFixed(4);
     logLines.push(
-      `[done] Completed ${totalEp} episodes (${totalW}W-${totalD}D-${totalL}L, score ${Math.round(overall * 100)}%) · Bradley-Terry Elo updated.`,
+      `[done] Preview rollout complete: ${totalEp} episodes (${totalW}W-${totalD}D-${totalL}L, score share ${Math.round(overall * 100)}%) · unrated (official ladder unchanged).`,
     );
 
     callbacks.onComplete({
