@@ -225,9 +225,13 @@ export function seedInitialData(): void {
     );
   }
 
-  // Clean up any legacy synthetic seed matches from earlier preview builds so only real evaluations appear
+  // Clean up any legacy synthetic seed matches and placeholder baseline policies so only real evaluations appear
   db.exec(`
     DELETE FROM matches WHERE id LIKE 'seed-grf-%' OR id LIKE 'seed-quad-%';
+    DELETE FROM matches WHERE policy_a_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1')
+      OR policy_b_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1');
+    DELETE FROM comparisons WHERE policy_a_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1')
+      OR policy_b_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1');
     DELETE FROM policies WHERE id IN (
       'grf-adr-selfplay-v2', 'grf-baseline-ppo-v1',
       'quad-pilot2-velocity-it32500', 'quad-pilot9-velocity-it9600',
@@ -270,5 +274,19 @@ export function getComparison(id: string): ComparisonRow | undefined {
 export function getMatchesByTrack(track: TrackId): MatchRow[] {
   return db
     .prepare("SELECT * FROM matches WHERE track = ? ORDER BY created_at DESC")
+    .all(track) as unknown as MatchRow[];
+}
+
+/** Only verified real matches (seed-ocean, imported eval JSONs, live Modal runs) — excludes simulated preview runs. */
+export function getRatedMatchesByTrack(track: TrackId): MatchRow[] {
+  return db
+    .prepare(`
+      SELECT m.*
+      FROM matches m
+      LEFT JOIN comparisons c ON m.comparison_id = c.id
+      WHERE m.track = ?
+        AND (c.id IS NULL OR (c.runner != 'simulated' AND c.rated = 1))
+      ORDER BY m.created_at DESC
+    `)
     .all(track) as unknown as MatchRow[];
 }

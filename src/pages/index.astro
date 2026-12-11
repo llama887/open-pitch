@@ -5,6 +5,7 @@ import IsaacHighlights from "../components/isaac/IsaacHighlights";
 import isaac from "../data/isaac.json";
 import type { IsaacData } from "../league/isaacTypes";
 import { Crest } from "../components/Crest";
+import HomeLadderCard from "../components/board/HomeLadderCard";
 import league from "../data/league.json";
 import type { LeagueData, BoardSummary } from "../league/types";
 import { ROADMAP } from "../data/roadmap";
@@ -86,26 +87,24 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
           <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">{b.matches.toLocaleString("en-US")} matches · {b.goalsPerMatch} goals/match →</span>
         </a>
       ))}
-      <a href={href("/leaderboard/#grf")} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold">Google Research Football 11v11</span>
-          <span class="chip font-mono">11v11 · GRF</span>
-        </div>
-        <p class="mt-4 flex-1 text-sm leading-relaxed text-muted">
-          Vectorized 11v11 Google Research Football with ADR scenes (<code class="font-mono text-xs">llama887/puffer-football</code>). Policies play built-in bots and other submissions on Modal.
-        </p>
-        <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">Live GRF ladder &amp; comparisons →</span>
-      </a>
-      <a href={href("/quadruped/#ladder")} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold">Quadruped Go2 2v2</span>
-          <span class="chip font-mono">2v2 · Go2</span>
-        </div>
-        <p class="mt-4 flex-1 text-sm leading-relaxed text-muted">
-          Four simulated Unitree Go2 robots on an 8 × 5 m pitch in Isaac Sim. Live ladder fitted from head-to-head checkpoint cross-play evaluations.
-        </p>
-        <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">Isaac Sim · {quadEpisodes.toLocaleString("en-US")} recorded episodes →</span>
-      </a>
+      <HomeLadderCard
+        client:load
+        track="puffer-grf"
+        title="Google Research Football 11v11"
+        badge="11v11 · GRF"
+        href={href("/leaderboard/#grf")}
+        fallbackText="Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football). Policies play built-in bots and other submissions on Modal."
+        fallbackFooter="Live GRF ladder & comparisons →"
+      />
+      <HomeLadderCard
+        client:load
+        track="quadruped"
+        title="Quadruped Go2 2v2"
+        badge="2v2 · Go2"
+        href={href("/quadruped/#ladder")}
+        fallbackText="Four simulated Unitree Go2 robots on an 8 × 5 m pitch in Isaac Sim. Live ladder fitted from head-to-head checkpoint cross-play evaluations."
+        fallbackFooter={`Isaac Sim · ${quadEpisodes.toLocaleString("en-US")} recorded episodes →`}
+      />
     </div>
   </section>
 

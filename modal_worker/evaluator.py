@@ -82,10 +82,22 @@ grf_image = (
     )
     .run_commands(
         "git clone --depth 1 --branch adr-bot-ladder https://github.com/llama887/puffer-football.git /opt/puffer-football",
+    )
+)
+_GRF_OVERLAY = Path(__file__).parent / "grf_overlay"
+if _GRF_OVERLAY.exists():
+    grf_image = (
+        grf_image.add_local_dir(_GRF_OVERLAY, "/opt/grf_overlay", copy=True).run_commands(
+            "cp -rf /opt/grf_overlay/* /opt/puffer-football/",
+            "cd /opt/puffer-football && rm -rf gfootball_engine third_party/gfootball_engine/fonts && CMAKE_ARGS='-DCMAKE_POLICY_VERSION_MINIMUM=3.5' pip install --no-deps --no-build-isolation .",
+            "pip install --no-build-isolation 'gym==0.21.0'",
+        )
+    )
+else:
+    grf_image = grf_image.run_commands(
         "cd /opt/puffer-football && rm -rf gfootball_engine third_party/gfootball_engine/fonts && CMAKE_ARGS='-DCMAKE_POLICY_VERSION_MINIMUM=3.5' pip install --no-deps --no-build-isolation .",
         "pip install --no-build-isolation 'gym==0.21.0'",
     )
-)
 
 # 3. Quadruped Go2 2v2 GPU evaluator image (PyTorch CUDA on Modal L4 + Go2 repo)
 quad_image = (

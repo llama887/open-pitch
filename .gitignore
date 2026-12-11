@@ -9,4 +9,5 @@ shots
 tmp-*
 __pycache__/
 *.pyc
+modal_worker/grf_overlay/
 

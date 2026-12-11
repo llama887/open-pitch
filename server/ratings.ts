@@ -1,6 +1,6 @@
 import { fitBradleyTerry, percentile95, type Game } from "../src/league/rating";
 import { makeRng } from "../src/sim/dmath";
-import { getMatchesByTrack, getPolicies } from "./db";
+import { getMatchesByTrack, getPolicies, getRatedMatchesByTrack } from "./db";
 import type { LiveLeaderboard, LiveStanding, MatchRow, PolicyRow, TrackId } from "./types";
 
 interface ExpandedGame {
@@ -38,7 +38,7 @@ function expandMatchToGames(m: MatchRow, idxA: number, idxB: number): ExpandedGa
 export function computeLeaderboard(track: TrackId): LiveLeaderboard {
   const policies = getPolicies(track);
   const policyMap = new Map<string, PolicyRow>(policies.map((p) => [p.id, p]));
-  const matches = getMatchesByTrack(track);
+  const matches = getRatedMatchesByTrack(track);
 
   const participantIds = new Set<string>();
   for (const m of matches) {
@@ -242,11 +242,18 @@ export function computeHeadToHead(track: TrackId, policyAId: string, policyBId: 
   const standingA = board.standings.find((s) => s.id === policyAId) ?? null;
   const standingB = board.standings.find((s) => s.id === policyBId) ?? null;
 
-  const matches = getMatchesByTrack(track).filter(
+  const ratedMatches = getRatedMatchesByTrack(track).filter(
     (m) =>
       (m.policy_a_id === policyAId && m.policy_b_id === policyBId) ||
       (m.policy_a_id === policyBId && m.policy_b_id === policyAId),
   );
+  const allPairMatches = getMatchesByTrack(track).filter(
+    (m) =>
+      (m.policy_a_id === policyAId && m.policy_b_id === policyBId) ||
+      (m.policy_a_id === policyBId && m.policy_b_id === policyAId),
+  );
+  const matches = ratedMatches.length > 0 ? ratedMatches : allPairMatches;
+  const previewOnly = ratedMatches.length === 0 && allPairMatches.length > 0;
 
   let totalEpisodes = 0;
   let scoreASum = 0;
@@ -301,6 +308,7 @@ export function computeHeadToHead(track: TrackId, policyAId: string, policyBId: 
     policyB: standingB,
     eloDiff,
     expectedWinProb,
+    previewOnly,
     direct: {
       matchRows: matches.length,
       episodes: totalEpisodes,
