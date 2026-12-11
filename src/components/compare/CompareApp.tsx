@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { COMPETITION_TRACKS, COMPETITION_TRACK_LIST, type CompetitionTrackId } from "../../lib/site";
 
 type TabId = "run" | "diff" | "queue";
@@ -129,16 +129,20 @@ export default function CompareApp() {
 
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
+  const [ready, setReady] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const trackMeta = COMPETITION_TRACKS[track];
 
   const loadData = useCallback(async (t: CompetitionTrackId) => {
+    const seq = ++loadSeqRef.current;
     try {
       const [polRes, lbRes, cmpRes] = await Promise.all([
         fetch(`/api/policies?track=${t}`).then((r) => r.json()),
         fetch(`/api/leaderboard?track=${t}`).then((r) => r.json()),
         fetch(`/api/comparisons?track=${t}&limit=50`).then((r) => r.json()),
       ]);
+      if (seq !== loadSeqRef.current) return;
       const pols: PolicyItem[] = polRes.policies || [];
       setPolicies(pols);
       const map: Record<string, number> = {};
@@ -146,8 +150,30 @@ export default function CompareApp() {
       setEloMap(map);
       setComparisons(cmpRes.comparisons || []);
 
-      setPolicyA((prev) => (pols.some((p) => p.id === prev) ? prev : pols[0]?.id || ""));
-      setPolicyB((prev) => (pols.some((p) => p.id === prev) ? prev : pols[1]?.id || pols[0]?.id || ""));
+      // Prefer a default pair that actually has direct meetings so Head-to-head opens populated
+      let bestA = pols[0]?.id || "";
+      let bestB = pols[1]?.id || pols[0]?.id || "";
+      const standings: { id: string }[] = lbRes.standings || [];
+      const h2hObj: Record<string, Record<string, { games: number }>> = lbRes.h2h || {};
+      if (standings.length >= 2) {
+        let bestGames = -1;
+        for (const s of standings.slice(0, 6)) {
+          const opps = h2hObj[s.id] || {};
+          for (const [oppId, rec] of Object.entries(opps)) {
+            if (oppId !== s.id && rec.games > bestGames) {
+              bestGames = rec.games;
+              bestA = s.id;
+              bestB = oppId;
+            }
+          }
+        }
+      }
+
+      setPolicyA((prev) => (pols.some((p) => p.id === prev) ? prev : bestA));
+      setPolicyB((prev) => {
+        if (pols.some((p) => p.id === prev)) return prev;
+        return bestB;
+      });
       setSelectedMulti((prev) => {
         const valid = prev.filter((id) => pols.some((p) => p.id === id));
         return valid.length >= 2 ? valid : pols.slice(0, Math.min(4, pols.length)).map((p) => p.id);
@@ -170,6 +196,7 @@ export default function CompareApp() {
     if (qA) setPolicyA(qA);
     if (qB) setPolicyB(qB);
     if (qTab && ["run", "diff", "queue"].includes(qTab)) setTab(qTab);
+    setReady(true);
 
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
@@ -178,8 +205,9 @@ export default function CompareApp() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     loadData(track);
-  }, [track, loadData]);
+  }, [ready, track, loadData]);
 
   const loadH2h = useCallback(async () => {
     if (!policyA || !policyB || policyA === policyB) {
@@ -585,7 +613,13 @@ export default function CompareApp() {
                 {/* Primary CTA right above advanced options */}
                 <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
                   <button type="submit" disabled={launching} className="btn btn-primary h-11 px-6 disabled:opacity-60">
-                    {launching ? "Starting…" : runMode === "pair" ? "Run head-to-head" : "Run new series"}
+                    {launching
+                      ? "Starting…"
+                      : !evalChipGood
+                        ? "Run preview"
+                        : runMode === "pair"
+                          ? "Run head-to-head"
+                          : "Run new series"}
                   </button>
                   {runMode === "pair" && policyA && policyB && policyA !== policyB && (
                     <button type="button" onClick={() => setTab("diff")} className="btn btn-ghost h-11">
@@ -593,6 +627,15 @@ export default function CompareApp() {
                     </button>
                   )}
                 </div>
+                {!evalChipGood && (
+                  <p className="mt-2 text-xs text-subtle">
+                    Preview runs are unrated and do not change official Elo. Official standings come from Modal runs or{" "}
+                    <button type="button" onClick={() => setTab("queue")} className="underline hover:text-fg">
+                      Queue &amp; import
+                    </button>
+                    .
+                  </p>
+                )}
 
                 {/* Advanced options (conditions, custom episodes, seed) */}
                 <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
@@ -722,47 +765,56 @@ export default function CompareApp() {
                 No series recorded yet on {trackMeta.label}. Start a 1v1 series on the left or import offline eval JSON.
               </p>
             ) : (
-              <ul className="mt-4 flex max-h-[28rem] flex-col gap-2.5 overflow-y-auto">
-                {comparisons.slice(0, 12).map((c) => (
-                  <li key={c.id} className="min-w-0 rounded-xl border border-line bg-bg-sunk p-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate font-semibold text-fg">
-                        {c.policyAName} <span className="text-subtle">vs</span> {c.policyBName}
-                      </span>
-                      <span
-                        className={`chip shrink-0 !h-5 !text-[0.65rem] ${
-                          c.status === "completed"
-                            ? "!text-good"
-                            : c.status === "failed"
+              <ul className="mt-4 flex max-h-[29rem] flex-col gap-2.5 overflow-y-auto pr-0.5">
+                {comparisons.slice(0, 12).map((c) => {
+                  const isPreview = !c.rated || Boolean(c.modalCallId?.startsWith("sim-"));
+                  return (
+                    <li key={c.id} className="min-w-0 rounded-xl border border-line bg-bg-sunk p-3 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 leading-snug">
+                          <div className="break-words font-semibold text-fg">{c.policyAName}</div>
+                          <div className="break-words text-muted">
+                            <span className="text-subtle">vs </span>
+                            {c.policyBName}
+                          </div>
+                        </div>
+                        <span
+                          className={`chip shrink-0 !h-5 !text-[0.65rem] ${
+                            c.status === "failed"
                               ? "!text-bad"
-                              : "!text-warn"
-                        }`}
-                      >
-                        {c.status}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-muted">
-                      <span>
+                              : c.status === "running" || c.status === "queued"
+                                ? "!text-warn"
+                                : isPreview
+                                  ? "!text-muted"
+                                  : "!text-good"
+                          }`}
+                        >
+                          {c.status === "completed" ? (isPreview ? "Preview · unrated" : "Rated") : c.status}
+                        </span>
+                      </div>
+                      <div className="mt-2 font-mono text-[0.72rem] text-muted">
                         {c.status === "completed"
-                          ? `This series · ${c.episodes} eps · ${c.winsA}W–${c.draws}D–${c.winsB}L (${((c.scoreA ?? 0) * 100).toFixed(1)}%)`
+                          ? `${c.episodes} eps · ${c.winsA}W–${c.draws}D–${c.winsB}L · score ${((c.scoreA ?? 0) * 100).toFixed(1)}%`
                           : c.error
                             ? c.error.slice(0, 80)
                             : `${c.episodes} eps · ${runnerDisplayLabel(c.runner, modalStatus?.mode)}`}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPolicyA(c.policyAId);
-                          setPolicyB(c.policyBId);
-                          setTab("diff");
-                        }}
-                        className="font-sans text-[0.72rem] font-semibold text-accent-text hover:underline"
-                      >
-                        View head-to-head →
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      </div>
+                      <div className="mt-1.5 border-t border-line/60 pt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPolicyA(c.policyAId);
+                            setPolicyB(c.policyBId);
+                            setTab("diff");
+                          }}
+                          className="font-sans text-[0.72rem] font-semibold text-accent-text hover:underline"
+                        >
+                          View head-to-head →
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -835,7 +887,7 @@ export default function CompareApp() {
               <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
                 <div className="card min-w-0 p-5">
                   <p className="eyebrow">Policy A</p>
-                  <h3 className="h-display mt-1 break-words text-2xl text-red lg:text-3xl">{h2h.policyA?.name || policyA}</h3>
+                  <h3 className="mt-1 break-words text-xl font-bold leading-snug text-red">{h2h.policyA?.name || policyA}</h3>
                   <p className="mt-2 font-mono text-2xl font-bold tabular">
                     {h2h.policyA ? `${h2h.policyA.elo} Elo` : "Unrated"}
                   </p>
@@ -880,7 +932,7 @@ export default function CompareApp() {
 
                 <div className="card min-w-0 p-5 md:text-right">
                   <p className="eyebrow">Policy B</p>
-                  <h3 className="h-display mt-1 break-words text-2xl text-cyan lg:text-3xl">{h2h.policyB?.name || policyB}</h3>
+                  <h3 className="mt-1 break-words text-xl font-bold leading-snug text-cyan">{h2h.policyB?.name || policyB}</h3>
                   <p className="mt-2 font-mono text-2xl font-bold tabular">
                     {h2h.policyB ? `${h2h.policyB.elo} Elo` : "Unrated"}
                   </p>

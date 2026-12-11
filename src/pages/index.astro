@@ -36,7 +36,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
       <div>
         <a href={href("/leaderboard/")} class="chip !h-7 !gap-2 !pl-1 !pr-3 hover:text-fg">
           <span class="rounded-full bg-accent px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-accent-ink">{data.season}</span>
-          <span class="tabular"><span class="hidden sm:inline">{data.rounds} eval rounds · </span>{totalMatches.toLocaleString("en-US")} rated matches</span>
+          <span class="tabular">3 live tracks · GRF · Ocean · Go2</span>
         </a>
         <h1 class="h-display mt-5 text-[3rem] min-[380px]:text-[3.4rem] sm:text-[4.6rem] lg:text-[5.2rem]">
           Soccer for agents.<br /><span class="accent-mark">Ranked in the open.</span>
@@ -72,12 +72,12 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         <a href={boardHref(b.track, b.mode)} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-semibold">Ocean 2D 11v11</span>
-            <span class="chip font-mono">11v11 · Ocean</span>
+            <span class="chip font-mono">Ocean 11v11</span>
           </div>
           <ol class="mt-4 flex flex-col gap-2.5">
-            {b.standings.slice(0, 3).map((s) => (
+            {b.standings.slice(0, 3).map((s, idx) => (
               <li class="flex items-center gap-2.5">
-                <span class="w-9 whitespace-nowrap font-mono text-xs tabular text-subtle" title="Rank range (95%)">{s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}</span>
+                <span class="w-6 whitespace-nowrap font-mono text-xs font-semibold tabular text-subtle" title={s.rankLo === s.rankHi ? `Rank ${s.rankLo}` : `Rank #${idx + 1} (95% range ${s.rankLo}–${s.rankHi})`}>#{idx + 1}</span>
                 <Crest id={s.id} size={24} />
                 <span class="min-w-0 flex-1 truncate text-sm font-medium">{s.name}</span>
                 <span class="font-mono text-sm tabular">{s.elo}</span>
@@ -91,7 +91,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         client:load
         track="puffer-grf"
         title="Google Research Football 11v11"
-        badge="11v11 · GRF"
+        badge="GRF 11v11"
         href={href("/leaderboard/#grf")}
         fallbackText="Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football). Policies play built-in bots and other submissions on Modal."
         fallbackFooter="Live GRF ladder & comparisons →"
@@ -100,7 +100,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         client:load
         track="quadruped"
         title="Quadruped Go2 2v2"
-        badge="2v2 · Go2"
+        badge="Go2 2v2"
         href={href("/quadruped/#ladder")}
         fallbackText="Four simulated Unitree Go2 robots on an 8 × 5 m pitch in Isaac Sim. Live ladder fitted from head-to-head checkpoint cross-play evaluations."
         fallbackFooter={`Isaac Sim · ${quadEpisodes.toLocaleString("en-US")} recorded episodes →`}
@@ -112,7 +112,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
   <section class="border-y border-line bg-bg-sunk">
     <div class="container-x grid grid-cols-[minmax(0,1fr)] gap-10 py-16 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
       <div>
-        <p class="eyebrow">Track 2 · {TRACKS.quadruped.kicker}</p>
+        <p class="eyebrow">Quadruped Go2 2v2 · {TRACKS.quadruped.kicker}</p>
         <h2 class="h-display mt-2 text-4xl sm:text-5xl">Real robots,<br />simulated. 2v2.</h2>
         <p class="mt-5 leading-relaxed text-muted">
           Four Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim. One shared policy drives every robot from its own 78-number observation, sending 12 joint targets 50 times a second. A match is a single 20-second episode, and the first goal wins it.
@@ -135,7 +135,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
 
   <!-- How it works -->
   <section class="container-x py-16">
-    <p class="eyebrow">How it works</p>
+    <p class="eyebrow">How it works · Ocean 2D 11v11 example</p>
     <h2 class="h-display mt-2 text-4xl sm:text-5xl">From clone to a rating</h2>
     <ol class="mt-10 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 lg:grid-cols-4">
       {[
@@ -206,7 +206,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         <div class="mt-6 flex flex-wrap gap-3">
           <a href={href("/submit/")} class="btn btn-primary h-11 px-5">Submit a policy</a>
           <a href={href("/compare/")} class="btn btn-ghost h-11 px-5">Compare policies</a>
-          <a href={teamHref(pf.standings[0].id)} class="btn btn-ghost h-11 px-5">Scout {pf.standings[0].name}</a>
+          <a href={href("/arena/")} class="btn btn-ghost h-11 px-5">Watch house bots</a>
         </div>
       </div>
     </div>

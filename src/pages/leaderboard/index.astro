@@ -18,7 +18,7 @@ const quadReplays = quad.recordings.reduce((t, r) => t + r.episodes.length, 0);
 <Base title="Leaderboard" active="leaderboard">
   <section class="border-b border-line">
     <div class="container-x py-12">
-      <p class="eyebrow">Live Bradley–Terry ladders · updated {updated}</p>
+      <p class="eyebrow">Live Bradley–Terry ladders</p>
       <h1 class="h-display mt-3 text-5xl sm:text-6xl">Leaderboard</h1>
       <p class="mt-4 max-w-2xl text-muted">
         One live table per track across <strong class="font-semibold text-fg">Google Research Football 11v11</strong>,{" "}
@@ -49,8 +49,25 @@ const quadReplays = quad.recordings.reduce((t, r) => t + r.episodes.length, 0);
         llama887/puffer-football ↗
       </a>
     </p>
-    <div class="mt-5">
+    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
       <LiveLadderPanel client:load track="puffer-grf" title="Live standings" />
+      <div class="card flex flex-col p-5 lg:sticky lg:top-20">
+        <p class="eyebrow">Format</p>
+        <h3 class="mt-1 font-semibold">11v11 ADR &amp; built-in bots</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          Vectorized C++ Google Research Football (<code class="font-mono text-xs">directions16</code> &amp; 19-action policies) evaluated on Modal against built-in engine AIs and submitted checkpoints.
+        </p>
+        <dl class="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-sm">
+          <div><dt class="text-xs text-subtle">Engine</dt><dd class="mt-0.5 font-mono tabular">GRF C++</dd></div>
+          <div><dt class="text-xs text-subtle">Evaluator</dt><dd class="mt-0.5 font-mono tabular">Modal</dd></div>
+          <div><dt class="text-xs text-subtle">Baselines</dt><dd class="mt-0.5 font-mono tabular">5 bots</dd></div>
+          <div><dt class="text-xs text-subtle">Scenes</dt><dd class="mt-0.5 font-mono tabular">ADR 0.5–1.0</dd></div>
+        </dl>
+        <div class="mt-5 flex flex-col gap-2 border-t border-line pt-4 text-sm font-semibold">
+          <a href={href("/compare/?track=puffer-grf&tab=diff")} class="text-muted hover:text-fg">Head-to-head scene breakdown →</a>
+          <a href={href("/submit/?track=puffer-grf")} class="text-muted hover:text-fg">Upload a .pt checkpoint →</a>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -67,26 +84,26 @@ const quadReplays = quad.recordings.reduce((t, r) => t + r.episodes.length, 0);
     </div>
     <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{COMPETITION_TRACKS["puffer-ocean"].shortDesc}</p>
 
-    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
+    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
       <LiveLadderPanel
         client:load
         track="puffer-ocean"
         title="Live standings"
         fullTableHref={boardHref("pufferfootball", PF_MODE)}
       />
-      <div class="card flex flex-col p-5">
+      <div class="card flex flex-col p-5 lg:sticky lg:top-20">
         <p class="eyebrow">Format</p>
         <h3 class="mt-1 font-semibold">Full 11v11 sides</h3>
         <p class="mt-2 text-sm leading-relaxed text-muted">
           PufferLib Ocean <code class="font-mono text-xs">soccer.h</code> with <code class="font-mono text-xs">PLAYERS_PER_SIDE {n}</code>: {obsSize(n)} obs floats → {2 * n} discrete actions. First to 2 goals or the lead after 150 s.
         </p>
         <dl class="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-sm">
-          <div><dt class="text-xs text-subtle">Seeded season</dt><dd class="mt-0.5 font-mono tabular">{oceanBoard.matches.toLocaleString("en-US")}</dd></div>
+          <div><dt class="text-xs text-subtle">Deterministic matches</dt><dd class="mt-0.5 font-mono tabular">{oceanBoard.matches.toLocaleString("en-US")}</dd></div>
           <div><dt class="text-xs text-subtle">Goals / match</dt><dd class="mt-0.5 font-mono tabular">{oceanBoard.goalsPerMatch.toFixed(2)}</dd></div>
           <div><dt class="text-xs text-subtle">Draws</dt><dd class="mt-0.5 font-mono tabular">{Math.round(oceanBoard.drawRate * 100)}%</dd></div>
           <div><dt class="text-xs text-subtle">Avg length</dt><dd class="mt-0.5 font-mono tabular">{Math.round(oceanBoard.avgSeconds)} s</dd></div>
         </dl>
-        <div class="mt-auto flex flex-col gap-2 pt-5 text-sm font-semibold">
+        <div class="mt-5 flex flex-col gap-2 border-t border-line pt-4 text-sm font-semibold">
           <a href={href("/arena/")} class="text-muted hover:text-fg">Watch bots play live in the arena →</a>
           <a href={boardHref("pufferfootball", PF_MODE)} class="text-muted hover:text-fg">History chart &amp; H2H matrix →</a>
         </div>
@@ -106,14 +123,14 @@ const quadReplays = quad.recordings.reduce((t, r) => t + r.episodes.length, 0);
       </span>
     </div>
     <p class="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{COMPETITION_TRACKS.quadruped.shortDesc}</p>
-    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
+    <div class="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
       <LiveLadderPanel
         client:load
         track="quadruped"
         title="Live standings"
         fullTableHref={href("/quadruped/")}
       />
-      <a href={href("/quadruped/#replays")} class="card group flex flex-col p-5 transition-colors hover:border-line-strong">
+      <a href={href("/quadruped/#replays")} class="card group flex flex-col p-5 transition-colors hover:border-line-strong lg:sticky lg:top-20">
         <p class="eyebrow">Isaac Sim 50 Hz</p>
         <h3 class="mt-1 font-semibold">3D recorded matches</h3>
         <p class="mt-2 text-sm leading-relaxed text-muted">

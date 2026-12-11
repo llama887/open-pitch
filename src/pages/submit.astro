@@ -143,7 +143,7 @@ const steps = [
             )}
             {s.id === "package" && (
               <div class="prose-pitch">
-                <p><strong>Draft contract.</strong> This is the planned format, to be finalised with the evaluator: a folder with your weights and a manifest. The plan is to accept PufferLib checkpoints from <code>./puffer train</code> directly, and ONNX with the same input and output shapes for policies trained elsewhere.</p>
+                <p><strong>Current upload format (v0).</strong> Upload a single JavaScript/ESM policy file (<code>.mjs</code> / <code>.js</code>) to run deterministic 11v11 matches immediately on the server — click <strong>Starter .mjs</strong> above for a working template. PufferLib <code>.bin</code> / PyTorch <code>.pt</code> / <code>.onnx</code> checkpoints are also accepted and queued for batch evaluation.</p>
 <pre class="codeblock not-prose" tabindex="0"><span class="c"># team.toml</span>
 name        = <span class="s">"Your Team"</span>
 authors     = [<span class="s">"you@lab"</span>]

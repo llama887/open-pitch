@@ -37,13 +37,13 @@ export default function HomeLadderCard({ track, title, badge, href, fallbackText
 
       {top3.length > 0 ? (
         <ol className="mt-4 flex flex-1 flex-col gap-2.5">
-          {top3.map((s) => (
+          {top3.map((s, idx) => (
             <li key={s.id} className="flex items-center gap-2.5">
               <span
-                className="w-9 whitespace-nowrap font-mono text-xs tabular text-subtle"
-                title="Rank range (95%)"
+                className="w-6 whitespace-nowrap font-mono text-xs font-semibold tabular text-subtle"
+                title={s.rankLo === s.rankHi ? `Rank ${s.rankLo}` : `Rank #${idx + 1} (95% range ${s.rankLo}–${s.rankHi})`}
               >
-                {s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}
+                #{idx + 1}
               </span>
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.name}</span>
               <span className="font-mono text-sm tabular">{s.elo}</span>

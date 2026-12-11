@@ -55,8 +55,8 @@ export const TRACKS: Record<Track, TrackMeta> = {
   },
   quadruped: {
     id: "quadruped",
-    name: "Quadruped Soccer",
-    short: "Quadruped",
+    name: "Quadruped Go2 2v2",
+    short: "Go2 2v2",
     kicker: "Unitree Go2 · Isaac Sim / Isaac Lab · 2v2",
     summary:
       "Four simulated Unitree Go2 robots, two per team, on an 8 × 5 m walled pitch in Isaac Sim. Each robot runs the team policy on its own observation and outputs 12 joint targets at 50 Hz. A match is one 20-second episode decided by the first goal.",
@@ -91,7 +91,7 @@ export const COMPETITION_TRACKS: Record<
 > = {
   "puffer-ocean": {
     id: "puffer-ocean",
-    label: "11v11 · Ocean",
+    label: "Ocean 11v11",
     fullName: "Ocean 2D 11v11",
     family: "PufferFootball",
     shortDesc: "Fast top-down 11v11 soccer from PufferLib Ocean — runs deterministically in-browser and on the server.",
@@ -102,7 +102,7 @@ export const COMPETITION_TRACKS: Record<
   },
   "puffer-grf": {
     id: "puffer-grf",
-    label: "11v11 · GRF",
+    label: "GRF 11v11",
     fullName: "Google Research Football 11v11",
     family: "PufferFootball",
     shortDesc: "Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football), evaluated on Modal.",
@@ -118,7 +118,7 @@ export const COMPETITION_TRACKS: Record<
   },
   quadruped: {
     id: "quadruped",
-    label: "2v2 · Go2 robots",
+    label: "Go2 2v2",
     fullName: "Quadruped Go2 2v2",
     family: "Quadruped Soccer",
     shortDesc: "Four simulated Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim / Isaac Lab.",

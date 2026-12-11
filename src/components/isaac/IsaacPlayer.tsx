@@ -256,8 +256,7 @@ export default function IsaacPlayer({ field, recording, episode, compact = false
               <th className="!pl-4">Robot</th>
               <th className="text-right" title="Ball centre within 0.21 m of a link origin (team_env.py)">Ball touches</th>
               <th className="text-right" title="Tilted past 60° or a non-foot link below its height threshold (team_env.py _on_floor)">Floor time</th>
-              <th className="text-right">Touchdowns</th>
-              <th className="text-right !pr-4" title="Robot-robot contact force above 0 N (filtered contact sensors)">Opponent contact</th>
+              <th className="text-right !pr-4">Touchdowns</th>
             </tr>
           </thead>
           <tbody>
@@ -271,12 +270,16 @@ export default function IsaacPlayer({ field, recording, episode, compact = false
                 </td>
                 <td className="text-right font-mono tabular">{s.ballTouches}</td>
                 <td className="text-right font-mono tabular">{s.floorSeconds.toFixed(1)} s</td>
-                <td className="text-right font-mono tabular">{s.floorTouchdowns}</td>
-                <td className="text-right font-mono tabular !pr-4">{s.opponentContactSeconds === null ? <span className="text-subtle" title="This recording has no contact-force arrays">not recorded</span> : `${s.opponentContactSeconds.toFixed(1)} s`}</td>
+                <td className="text-right font-mono tabular !pr-4">{s.floorTouchdowns}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {episode.stats.every((s) => s.opponentContactSeconds === null) && (
+          <p className="border-t border-line px-4 py-2 text-[0.7rem] text-subtle">
+            Opponent contact force arrays were not logged in this recording batch.
+          </p>
+        )}
       </div>
     </div>
   );

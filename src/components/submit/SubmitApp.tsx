@@ -397,23 +397,56 @@ export default function SubmitApp() {
             </div>
 
             {sourceMode === "file" ? (
-              <div className="mt-2.5 flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-bg-sunk p-5 text-center">
+              <label className="mt-2.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-bg-sunk px-5 py-6 text-center transition-colors hover:border-fg/60 hover:bg-surface-2">
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept={trackMeta.accept}
                   onChange={(e) => setFile(e.target.files?.[0] || null)}
-                  className="block w-full max-w-md cursor-pointer text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-accent-ink hover:file:bg-accent-strong"
+                  className="sr-only"
                 />
-                <p className="mt-2 text-xs text-subtle">
-                  Accepted: <code className="font-mono">{trackMeta.accept}</code> · up to 250 MB
-                </p>
-                {file && (
-                  <p className="mt-1.5 font-mono text-xs text-good">
-                    Selected: {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                  </p>
+                <svg
+                  className="h-6 w-6 text-muted"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                {file ? (
+                  <>
+                    <span className="mt-2 font-mono text-sm font-semibold text-fg">{file.name}</span>
+                    <span className="mt-0.5 text-xs text-good">
+                      {file.size >= 1024 * 1024
+                        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+                        : `${(file.size / 1024).toFixed(1)} KB`}{" "}
+                      selected · click to change
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="mt-2 text-sm font-semibold text-fg">Drop checkpoint or click to browse</span>
+                    <span className="mt-1 text-xs text-subtle">
+                      {track === "puffer-ocean" ? (
+                        <>
+                          Runs immediately: <code className="font-mono text-fg">.mjs, .js</code> · Queued batch eval:{" "}
+                          <code className="font-mono">.onnx, .pt, .bin</code> (up to 250 MB)
+                        </>
+                      ) : (
+                        <>
+                          Accepted: <code className="font-mono">{trackMeta.accept}</code> · up to 250 MB
+                        </>
+                      )}
+                    </span>
+                  </>
                 )}
-              </div>
+              </label>
             ) : (
               <div className="mt-2.5">
                 <input
@@ -438,7 +471,15 @@ export default function SubmitApp() {
               className="mt-1 h-4 w-4 accent-[var(--accent)]"
             />
             <span className="text-muted">
-              <strong className="font-semibold text-fg">Run placement matches right away</strong> against baseline opponents so this policy gets rated immediately.
+              {evalBadgeGood ? (
+                <>
+                  <strong className="font-semibold text-fg">Run placement matches right away</strong> against baseline opponents so this policy gets rated immediately.
+                </>
+              ) : (
+                <>
+                  <strong className="font-semibold text-fg">Queue an unrated preview check</strong> after upload — official Elo ratings update on the next Modal or imported eval round.
+                </>
+              )}
             </span>
           </label>
 

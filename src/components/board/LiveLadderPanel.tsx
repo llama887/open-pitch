@@ -43,6 +43,12 @@ interface LiveBoard {
 
 const DEFAULT_AUTHORS = new Set(["Open Pitch House Bot", "Built-in AI", "Google Research Football", "Imported", "Anonymous"]);
 
+function splitPolicyName(raw: string): { main: string; sub?: string } {
+  const m = raw.match(/^(.+?)\s*\((seed\d+)\s*·\s*(it\d+)\)$/i);
+  if (m) return { main: `${m[1].replace(/-56k|-48k/i, "")} · ${m[2]}`, sub: m[3] };
+  return { main: raw };
+}
+
 export default function LiveLadderPanel({
   track,
   title = "Live standings",
@@ -112,18 +118,27 @@ export default function LiveLadderPanel({
                 <th>Policy</th>
                 <th className="text-right">Elo · 95% CI</th>
                 <th className="text-right">W–D–L</th>
-                <th className="text-right">Score</th>
+                <th className="text-right" title="Unadjusted win + ½ draw share; Elo adjusts for opponent strength">Raw score</th>
                 <th className="text-right !pr-4">Head-to-head</th>
               </tr>
             </thead>
             <tbody>
-              {board.standings.map((s) => {
+              {board.standings.map((s, idx) => {
                 const customAuthors = s.authors.filter((a) => !DEFAULT_AUTHORS.has(a));
                 const isHouseBot = hasOceanCrests && s.id in BOT_SLOT;
+                const parsed = splitPolicyName(s.name);
                 return (
                   <tr key={s.id} className="hover:bg-surface-2">
-                    <td className="!pl-4 h-display align-middle text-lg tabular whitespace-nowrap">
-                      {s.rankLo === s.rankHi ? s.rankLo : `${s.rankLo}–${s.rankHi}`}
+                    <td
+                      className="!pl-4 align-middle whitespace-nowrap"
+                      title={s.rankLo === s.rankHi ? `Rank ${s.rankLo}` : `Rank #${idx + 1} (95% bootstrap range ${s.rankLo}–${s.rankHi})`}
+                    >
+                      <span className="h-display text-lg tabular">{idx + 1}</span>
+                      {s.rankLo !== s.rankHi && (
+                        <span className="ml-1.5 font-mono text-[0.68rem] tabular text-subtle">
+                          ({s.rankLo}–{s.rankHi})
+                        </span>
+                      )}
                     </td>
                     <td className="align-middle">
                       <div className="flex items-center gap-2.5">
@@ -135,10 +150,13 @@ export default function LiveLadderPanel({
                                 href={teamHref(s.id, "pufferfootball", "11v11")}
                                 className="font-medium text-fg hover:underline"
                               >
-                                {s.name}
+                                {parsed.main}
                               </a>
                             ) : (
-                              <span className="font-medium text-fg">{s.name}</span>
+                              <span className="font-medium text-fg" title={s.name}>{parsed.main}</span>
+                            )}
+                            {parsed.sub && (
+                              <span className="font-mono text-[0.68rem] text-subtle">{parsed.sub}</span>
                             )}
                             {showKindBadge && s.kind === "submission" && (
                               <span className="chip !h-5 !border-accent/50 !text-[0.65rem] !text-accent-text">
@@ -159,7 +177,8 @@ export default function LiveLadderPanel({
                       </span>
                     </td>
                     <td className="align-middle text-right font-mono text-sm tabular text-muted whitespace-nowrap">
-                      {s.w}–{s.d}–{s.l}
+                      <span>{s.w}–{s.d}–{s.l}</span>
+                      <span className="ml-1.5 text-[0.68rem] text-subtle">({s.games.toLocaleString("en-US")})</span>
                     </td>
                     <td className="align-middle text-right font-mono text-sm tabular whitespace-nowrap">
                       {s.scorePct.toFixed(1)}%

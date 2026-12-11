@@ -41,7 +41,7 @@ export const ROADMAP: Milestone[] = [
   },
   {
     title: "First quadruped ladder round",
-    detail: "Head-to-head Go2 2v2 cross-play evaluations (56k checkpoints across 5 start conditions) imported into the live Elo ladder.",
+    detail: "Head-to-head Go2 2v2 cross-play evaluations (15 checkpoints up to 56k iterations across 5 start conditions) imported into the live Elo ladder.",
     status: "done",
     when: "Dec 2026",
   },

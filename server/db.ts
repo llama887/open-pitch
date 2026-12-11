@@ -225,14 +225,23 @@ export function seedInitialData(): void {
     );
   }
 
-  // Clean up any legacy synthetic seed matches, smoke tests, and placeholder policies so only real evaluations appear
+  // Clean up any legacy synthetic seed matches, smoke tests, and E2E preview runs so only real evaluations appear
   db.exec(`
     DELETE FROM matches WHERE id LIKE 'seed-grf-%' OR id LIKE 'seed-quad-%';
     DELETE FROM matches WHERE comparison_id = 'cmp-2342e7e2';
     DELETE FROM comparisons WHERE id = 'cmp-2342e7e2';
-    UPDATE comparisons SET rated = 0
+    DELETE FROM matches WHERE comparison_id IN (
+      SELECT id FROM comparisons
       WHERE COALESCE(modal_call_id, '') LIKE 'sim-%'
-         OR COALESCE(details_json, '') LIKE '%"simulated":true%';
+         OR COALESCE(details_json, '') LIKE '%"simulated":true%'
+         OR policy_a_id LIKE '%-e2e-check-%'
+         OR policy_b_id LIKE '%-e2e-check-%'
+    );
+    DELETE FROM comparisons
+      WHERE COALESCE(modal_call_id, '') LIKE 'sim-%'
+         OR COALESCE(details_json, '') LIKE '%"simulated":true%'
+         OR policy_a_id LIKE '%-e2e-check-%'
+         OR policy_b_id LIKE '%-e2e-check-%';
     DELETE FROM matches WHERE policy_a_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1')
       OR policy_b_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1');
     DELETE FROM comparisons WHERE policy_a_id IN ('grf-adr-selfplay-v2', 'grf-baseline-ppo-v1')

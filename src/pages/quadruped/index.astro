@@ -24,7 +24,7 @@ const spec: [string, string, ReturnType<typeof file>][] = [
   ["Policy", "One shared MLP actor-critic [512, 256, 128] drives all four robots, each on its own observation.", file("src/robot_soccer/team_train.py")],
 ];
 ---
-<Base title="Quadruped Soccer" active="leaderboard" description="Unitree Go2 2v2 soccer in Isaac Sim: recorded matches, the env spec, contact signals for fouls, and the evaluation ladder.">
+<Base title="Quadruped Go2 2v2" active="leaderboard" description="Unitree Go2 2v2 soccer in Isaac Sim: recorded matches, the env spec, contact signals for fouls, and the evaluation ladder.">
   <section class="border-b border-line">
     <div class="container-x py-10">
       <nav class="flex items-center gap-2 text-xs text-subtle" aria-label="Breadcrumb">
@@ -37,10 +37,10 @@ const spec: [string, string, ReturnType<typeof file>][] = [
         <span class="chip font-mono">2v2</span>
         <span class="chip">Isaac Sim 4.5 · Isaac Lab 2.0</span>
       </div>
-      <h1 class="h-display mt-3 text-5xl sm:text-6xl">Quadruped <span class="accent-mark">Soccer</span></h1>
+      <h1 class="h-display mt-3 text-5xl sm:text-6xl">Quadruped <span class="accent-mark">Go2 2v2</span></h1>
       <p class="mt-4 max-w-3xl text-lg leading-relaxed text-muted">{meta.summary}</p>
       <p class="mt-3 max-w-3xl text-sm text-subtle">
-        Everything on this page comes from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>: {published} replays from {data.recordings.length} recordings ({totalEpisodes.toLocaleString("en-US")} episodes in all), written by its own <code class="font-mono">record_team.py</code>. The env is 2v2 only: a 5v5 board will follow when the env supports more robots.
+        Replays on this page: {published} recorded episodes from {data.recordings.length} self-play checkpoints ({totalEpisodes.toLocaleString("en-US")} recorded episodes in total via <code class="font-mono">record_team.py</code>). The live ladder below is fitted separately from full 5-condition Isaac Sim cross-play evaluations from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>.
       </p>
     </div>
   </section>

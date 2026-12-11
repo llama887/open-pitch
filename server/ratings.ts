@@ -1,7 +1,10 @@
 import { fitBradleyTerry, percentile95, type Game } from "../src/league/rating";
+import { BOTS } from "../src/sim/bots";
 import { makeRng } from "../src/sim/dmath";
 import { getMatchesByTrack, getPolicies, getRatedMatchesByTrack } from "./db";
 import type { LiveLeaderboard, LiveStanding, MatchRow, PolicyRow, TrackId } from "./types";
+
+const OCEAN_FOUNDING_REF = new Set(BOTS.filter((b) => b.since === 1 && b.id !== "random").map((b) => b.id));
 
 interface ExpandedGame {
   a: number;
@@ -120,10 +123,13 @@ export function computeLeaderboard(track: TrackId): LiveLeaderboard {
 
   let standings: LiveStanding[] = [];
   if (n >= 2 && allGames.length > 0) {
-    // Match build-league.ts anchoring: centre on non-random founding baselines so Ocean ratings match league.json exactly
+    // Match build-league.ts anchoring: centre Ocean on round-1 founding bots except random (so Striker = 1596 identically)
     const nonRandomBaselines = participants
       .map((id, i) => ({ id, i, kind: policyMap.get(id)?.kind }))
-      .filter((x) => x.kind === "baseline" && x.id !== "random" && x.id !== "grf-random" && x.id !== "grf-idle")
+      .filter((x) => {
+        if (track === "puffer-ocean") return OCEAN_FOUNDING_REF.has(x.id);
+        return x.kind === "baseline" && x.id !== "random" && x.id !== "grf-random" && x.id !== "grf-idle";
+      })
       .map((x) => x.i);
     const ref = nonRandomBaselines.length > 0 ? nonRandomBaselines : participants.map((_, i) => i);
     const scale = (raw: number[]) => {
