@@ -50,7 +50,7 @@ api_image = (
 
 # 2. PufferFootball GRF image (compiles llama887/puffer-football C++ engine once & caches it)
 grf_image = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install(
         "git",
         "cmake",
@@ -82,14 +82,14 @@ grf_image = (
     )
     .run_commands(
         "git clone --depth 1 --branch adr-bot-ladder https://github.com/llama887/puffer-football.git /opt/puffer-football",
-        "cd /opt/puffer-football && CMAKE_ARGS='-DCMAKE_POLICY_VERSION_MINIMUM=3.5' pip install --no-deps --no-build-isolation -e .",
+        "cd /opt/puffer-football && rm -rf gfootball_engine third_party/gfootball_engine/fonts && CMAKE_ARGS='-DCMAKE_POLICY_VERSION_MINIMUM=3.5' pip install --no-deps --no-build-isolation .",
         "pip install --no-build-isolation 'gym==0.21.0'",
     )
 )
 
 # 3. Quadruped Go2 2v2 GPU evaluator image (PyTorch CUDA on Modal L4 + Go2 repo)
 quad_image = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install("git", "curl")
     .pip_install(
         "torch>=2.4.0",
