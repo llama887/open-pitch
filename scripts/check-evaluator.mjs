@@ -13,7 +13,7 @@ const auth = randomUUID();
 const ids = ["grf-race-ent-s0-it140k","quad-fork83002-56k-seed83012-it56000","quad-magstd05-56k-seed83003-it56000"];
 const sha = value => createHash("sha256").update(value).digest("hex");
 const headers = {"x-open-pitch-secret":auth};
-let dispatches = 0;
+let dispatches = 0, checks = 0;
 const worker = createServer(async(req,res)=>{
   let raw = "";
   for await (const chunk of req) raw+=chunk;
@@ -22,7 +22,15 @@ const worker = createServer(async(req,res)=>{
   if (req.url === "/validate") {
     const file = await fetch(msg.download_url,{headers});
     assert.equal(file.status,200);
-    assert.equal(sha(await file.text()),msg.sha256);
+    const bytes = await file.text();
+    assert.equal(sha(bytes),msg.sha256);
+    if (msg.policy_format === "python-wasi") {
+      checks++;
+      const success = !bytes.includes("invalid");
+      res.end(JSON.stringify({ok:success,sha256:bytes.includes("mismatch") ? "wrong" : msg.sha256,
+        runtime:"cpython-wasi-3.12.0",frames:3,width:msg.track==="puffer-grf" ? 115 : 78}));
+      return;
+    }
     res.end(JSON.stringify({ok:true,sha256:msg.sha256}));
   } else if (req.url === "/dispatch") {
     dispatches++;
@@ -36,6 +44,7 @@ const port=worker.address().port;
 let base;
 const server=spawn(process.execPath,["--import","tsx","server/index.ts"],{
   env:{...process.env,PORT:"0",PUBLIC_URL:"",DATA_DIR:data,OPEN_PITCH_MODAL_SECRET:auth,
+  OPEN_PITCH_FUNCTION_CHECKS:"3",ADMIN_KEY:auth,
   MODAL_BASE_URL:"http://127.0.0.1:"+port,OPEN_PITCH_RUN_LIMIT:"1",OPEN_PITCH_APPROVED:ids.map(id=>sha(id)+":"+id).join(",")},
   stdio:["ignore","pipe","inherit"]});
 const api=(p,opts)=>fetch(base+"/api/"+p,opts);
@@ -49,6 +58,40 @@ try {
   assert.equal((await api("leaderboard?track=puffer-ocean")).status,400);
   assert.deepEqual((await(await api("tracks")).json()).tracks.map(t=>t.id).sort(),["puffer-grf","quadruped"]);
   assert.equal((await post("webhooks/modal",{})).status,401);
+  const fn = {track:"puffer-grf",name:"Chaser",source:"def policy(obs): return 12"};
+  assert.equal((await post("functions",null)).status,400);
+  assert.equal((await post("functions",{...fn,externalUrl:"https://invalid.example/"})).status,400);
+  assert.equal((await post("functions",{...fn,source:"x".repeat(32769)})).status,413);
+  assert.equal((await post("functions",{...fn,source:"x".repeat(100000)})).status,413);
+  const submitted = await post("functions",fn);
+  assert.equal(submitted.status,201);
+  const receipt = await submitted.json();
+  assert.equal(receipt.policy.validationStatus,"valid");
+  assert.equal(receipt.policy.approved,false);
+  assert.equal(receipt.policy.fileSha256,sha(fn.source));
+  assert.equal(receipt.policy.policyFormat,"python-wasi");
+  assert.equal(receipt.comparisons.length,0);
+  const id = receipt.policy.id;
+  assert.equal((await api("policies/"+id+"/download")).status,403);
+  assert.ok(!(await (await api("policies/"+id)).text()).includes(fn.source));
+  assert.equal((await (await post("functions",fn)).json()).policy.id,id);
+  assert.equal(checks,1);
+  assert.equal((await post("comparisons",{track:fn.track,policyAId:id,policyBId:"grf-bot-hard",
+    execution:"native",episodes:8,conditions:["adr:difficulty:0.5"]},
+    {cookie:submitted.headers.get("set-cookie").split(";")[0]})).status,403);
+  const rejected = await (await post("functions",{...fn,source:"invalid"})).json();
+  assert.equal(rejected.policy.validationStatus,"failed");
+  assert.ok(!(await (await api("policies?track="+fn.track)).text()).includes(rejected.policy.id));
+  const mismatch = await (await post("functions",{...fn,source:"# mismatch"})).json();
+  assert.equal(mismatch.policy.validationStatus,"pending");
+  const pending = await (await post("functions",{...fn,track:"quadruped",source:"def policy(obs): return [0]*12"})).json();
+  assert.equal(pending.policy.validationStatus,"pending");
+  assert.equal(checks,3);
+  const route="functions/"+pending.policy.id+"/check";
+  assert.equal((await post(route,{})).status,403);
+  assert.equal((await (await post(route,{},{"x-admin-key":auth})).json()).policy.validationStatus,"valid");
+  assert.equal((await post(route,{},{"x-admin-key":auth})).status,409);
+  assert.equal(checks,4);
   const cookies=[];
   for (const [i,id] of ids.entries()) {
     const fd=new FormData();
@@ -103,7 +146,7 @@ try {
   assert.equal(dispatches,1);
   assert.equal((await post("policies",{track:"puffer-ocean"})).status,400);
   assert.equal((await post("comparisons",{track:"puffer-ocean"})).status,400);
-  console.log("PASS: two ladders, private uploads, validation, deduplication, dispatch limits, claims, callbacks, retired track rejection and unrated persistence.");
+  console.log("PASS: two ladders, private uploads, function checks, validation quotas, deduplication, dispatch limits, claims, callbacks, retired track rejection and unrated persistence.");
 } finally {
   worker.close();
   const exited=once(server,"exit");

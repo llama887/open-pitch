@@ -1,3 +1,4 @@
+import FunctionForm from "./FunctionForm";
 import Tracks from "../Tracks";
 import { useEffect, useRef, useState } from "react";
 import { COMPETITION_TRACKS, type CompetitionTrackId } from "../../lib/site";
@@ -70,6 +71,7 @@ const TRACK_DETAILS: Record<
 
 export default function SubmitApp() {
   const [track, setTrack] = useState<CompetitionTrackId>("puffer-grf");
+  const [method, setMethod] = useState<"function" | "weights">("function");
   const [sourceMode, setSourceMode] = useState<"file" | "url">("file");
   const [name, setName] = useState("");
   const [authors, setAuthors] = useState("");
@@ -93,6 +95,7 @@ export default function SubmitApp() {
     setOrigin(window.location.origin);
     const params = new URLSearchParams(window.location.search);
     const qTrack = params.get("track") as CompetitionTrackId | null;
+    if (params.get("method") === "weights") setMethod("weights");
     if (qTrack && Object.hasOwn(COMPETITION_TRACKS, qTrack)) {
       setTrack(qTrack);
       setControlArm(TRACK_DETAILS[qTrack].defaultFormat);
@@ -201,6 +204,16 @@ export default function SubmitApp() {
   return (
     <>
     <Tracks track={track} onChange={handleTrackChange}/>
+    <div className="entry-mode" role="group" aria-label="Submission type">
+      <button type="button" aria-pressed={method==="function"} onClick={()=>setMethod("function")}>Python function</button>
+      <button type="button" aria-pressed={method==="weights"} onClick={()=>setMethod("weights")}>Model checkpoint</button>
+    </div>
+    {(["puffer-grf", "quadruped"] as const).map(id => (
+      <div key={id} hidden={method !== "function" || track !== id}>
+        <FunctionForm track={id} />
+      </div>
+    ))}
+    <div hidden={method!=="weights"}>
     <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-w-0 flex-col gap-5">
         {/* Streamlined <30s upload form */}
@@ -477,6 +490,7 @@ export default function SubmitApp() {
           </p>
         </div>
       </aside>
+    </div>
     </div>
     </>
   );

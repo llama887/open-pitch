@@ -21,10 +21,10 @@ export function canRun(policy: PolicyRow, req: Request) {
 }
 
 export function nativeError(req: Request, a: PolicyRow, b: PolicyRow, episodes: number, conditions: string[], swap: boolean) {
-  if (!canRun(a, req)) return "Upload an approved checkpoint for policy A in this browser.";
+  if (!canRun(a, req)) return "Submit an approved policy for policy A in this browser.";
   const bot = b.kind === "baseline" && b.policy_format === "builtin-bot";
   if (!bot && !(b.file_sha256 && approvedPolicy(b.file_sha256)?.id === b.id && b.validation_status === "valid"))
-    return "This opponent only has historical results. Choose a validated checkpoint or a built-in bot.";
+    return "This opponent is unavailable for native matches. Choose an approved policy or a built-in bot.";
   if (a.track === "quadruped" && (!swap || a.control_arm !== "velocity" || b.control_arm !== "velocity"))
     return "Isaac Lab requires paired starts and two velocity controllers.";
   const allowed = a.track === "quadruped" ? ["d0.25","d0.5","d1","field"] : ["adr:difficulty:0.25","adr:difficulty:0.5","adr:difficulty:1.0"];
@@ -46,7 +46,10 @@ export function hasRunCapacity(track: TrackId) {
 export function verifyNativeResult(comp: ComparisonRow, result: any) {
   const a = getPolicy(comp.policy_a_id), b = getPolicy(comp.policy_b_id);
   const { details, episodes, winsA, draws, winsB, scoreA } = result;
-  if (!details || details.runner !== comp.runner || details.simulated || details.fallback_reason ||
+  const evidence = [a,b].every((row,i) => row?.policy_format !== "python-wasi" ||
+    (comp.runner === "modal-grf" ? Array.isArray(details?.formats) && details.formats[i] === "python-wasi"
+      : Array.isArray(details?.functions) && details.functions.includes(i ? "b" : "a")));
+  if (!evidence || !details || details.runner !== comp.runner || details.simulated || details.fallback_reason ||
       !a?.file_sha256 || details.sha256?.a !== a.file_sha256 ||
       (!b || (b.policy_format !== "builtin-bot" && (!b.file_sha256 || details.sha256?.b !== b.file_sha256))) ||
       episodes !== comp.episodes || ![winsA, draws, winsB].every(n => Number.isSafeInteger(n) && n >= 0) ||

@@ -9,3 +9,7 @@ tmp-*
 **/*.pth
 modal_worker
 server/generated
+
+policy_runtime
+tests
+**/*.policy

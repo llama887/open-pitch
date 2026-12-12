@@ -1,6 +1,7 @@
 export type TrackId = "puffer-grf" | "quadruped";
 
 export type PolicyFormat =
+  | "python-wasi"
   | "grf-pt"
   | "quad-pt"
   | "builtin-bot";
@@ -127,6 +128,7 @@ export const TRACK_META: Record<
     defaultEpisodes: number;
     defaultConditions: string[];
     acceptedExts: string[];
+    functionFormat: "python-wasi";
     runnerDefault: ComparisonRow["runner"];
   }
 > = {
@@ -137,6 +139,7 @@ export const TRACK_META: Record<
     subtitle: "Google Research Football + PufferLib self-play fork (llama887/puffer-football)",
     defaultEpisodes: 32,
     defaultConditions: ["adr:difficulty:0.5", "adr:difficulty:1.0"],
+    functionFormat: "python-wasi",
     acceptedExts: [".pt", ".pth", ".onnx"],
     runnerDefault: "modal-grf",
   },
@@ -147,6 +150,7 @@ export const TRACK_META: Record<
     subtitle: "Unitree Go2 2v2 in Isaac Sim / Isaac Lab (Chester-031/go2-kick-progress-report)",
     defaultEpisodes: 256,
     defaultConditions: ["d0.25", "d0.5", "d1", "field"],
+    functionFormat: "python-wasi",
     acceptedExts: [".pt", ".pth"],
     runnerDefault: "isaac-lab",
   },

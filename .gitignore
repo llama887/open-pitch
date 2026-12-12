@@ -13,3 +13,8 @@ modal_worker/grf_overlay/
 server/generated/
 *.pt
 *.pth
+
+/policy_runtime/bin/
+
+*.policy
+*.cwasm

@@ -1,6 +1,10 @@
 # Open Pitch
 
 Open Pitch hosts Google Research Football 11v11 and Unitree Go2 2v2 in Isaac Lab.
+This standalone repository contains the website, API, starter policies, WASI runtime builder, evaluator adapters and worker deployment code. Training repositories, engine images, uploaded files and credentials live separately.
+
+Read the [policy function guide](docs/policies.md) for observation layouts, actions, limits and submission status.
+
 The Astro frontend uses React for the leaderboard, submission form, comparisons and Go2 replay player.
 The Hono service serves the build and manages the SQLite competition database.
 
@@ -26,9 +30,32 @@ Run `node scripts/check-evaluator.mjs` after building for an isolated loopback t
 
 Configure `PUBLIC_URL`, `MODAL_BASE_URL`, `OPEN_PITCH_MODAL_SECRET` (the same value in the
 Modal secret named `open-pitch-bridge`) and a separate `ADMIN_KEY` for rated imports.
-The worker accepts artifacts only from the production origin. Deploy the evaluator with
-`modal deploy modal_worker/evaluator.py` using the matching directions16 engine and policy
-loader under the ignored `modal_worker/grf_overlay` directory.
+The worker accepts artifacts only from the production origin. Keep the website volume private.
+Only the worker needs the Linux runtime. Build and test it from the repository root on Linux x86-64 or WSL.
+
+```sh
+python3 policy_runtime/build.py
+PYTHONPATH=policy_runtime python3 -m unittest discover -s tests -v
+```
+
+The build verifies SHA-256 hashes for the Wasmtime CLI and CPython WASI release before compilation.
+An optional directory argument supplies the two upstream downloads offline. Keep the resulting
+`policy_runtime/bin` private and rebuild it from trusted inputs. Never use participant-supplied
+Wasm or precompiled images. See [Wasmtime security](https://docs.wasmtime.dev/security.html).
+
+Deploy with Modal CLI 1.7.0 in the authorized workspace using `modal deploy modal_worker/evaluator.py`.
+The default native GRF image is pinned by ID in the worker and requires access to the competition
+workspace. `OPEN_PITCH_GRF_IMAGE` can select a compatible trusted image containing the directions16
+engine, policy loader and `/opt/puffer-football/scripts/attack_vs_defence.py`. No local overlay is needed.
+To run a two-episode CPU smoke test outside the ladder, run `python -m scripts.check_modal`.
+An optional `--checkpoint` accepts one trusted local GRF checkpoint for a mixed match.
+
+`POST /api/functions` accepts a JSON object with `track`, `name` and `source`. Each new submission
+can use one sample check until the database-wide `OPEN_PITCH_FUNCTION_CHECKS` budget is used up
+(default 12 lifetime attempts, including failures, 0 disables automatic checks, maximum 64).
+There is a storage ceiling of 1,024 function records including archived entries. Pending entries
+can be checked individually with `POST /api/functions/{id}/check` and an operator `x-admin-key`.
+This does not grant native execution. Use server-side secrets only.
 
 Set `OPEN_PITCH_APPROVED` to a comma-separated list of `sha256:policy-id` pairs
 for verified existing entries. Each matching upload gets a two-hour, HTTP-only
@@ -36,7 +63,8 @@ run cookie. The default native budget is one job per track for this database.
 `OPEN_PITCH_RUN_LIMIT` caps total attempts per track, including failures. Only
 unrated pairwise jobs of 2–64 episodes can run. GRF uses the Modal CPU worker.
 Go2 requires an operator to claim a single job with `python scripts/isaac/run_job.py --help`
-and a configured SSH/Slurm host with Isaac Lab and the paired held-out evaluator.
-The operator process needs `PUBLIC_URL` and `OPEN_PITCH_MODAL_SECRET`. The compute node
+and a configured SSH/Slurm host with Isaac Lab and the paired held-out evaluator at revision `b62a2ba`.
+Running the same CLI with the special ID `smoke` and the host arguments launches a single two-episode starter-versus-hold test, without a website claim or callback.
+For a competition job, the operator process needs `PUBLIC_URL` and `OPEN_PITCH_MODAL_SECRET`. The compute node
 receives only approved artifacts and checks hashes again before starting.
-Previews never load weights. Only rated matches contribute to standings.
+Previews never run functions or load weights. Only rated matches contribute to standings.

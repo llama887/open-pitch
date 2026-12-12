@@ -16,6 +16,7 @@ interface PolicyItem {
   validationStatus: string;
   hasFile: boolean;
   canRun: boolean;
+  approved: boolean;
   createdAt: string;
 }
 
@@ -179,7 +180,7 @@ export default function CompareApp() {
       if (new URLSearchParams(location.search).get("tab") !== "diff" && pols.some(p=>p.canRun)) {
         bestA = pols.find(p=>p.canRun)!.id;
         const requested = new URLSearchParams(location.search).get("a") || bestA;
-        bestB = pols.find(p=>p.id !== requested && (p.id === "grf-bot-hard" || p.canRun))?.id || bestB;
+        bestB = pols.find(p=>p.id !== requested && (p.id === "grf-bot-hard" || p.approved))?.id || bestB;
       }
       setPolicyA((prev) => (pols.some((p) => p.id === prev) ? prev : bestA));
       setPolicyB((prev) => {
@@ -383,13 +384,13 @@ export default function CompareApp() {
 
   const fmtPolLabel = (p: PolicyItem) => {
     const elo = eloMap[p.id] != null ? ` · ${eloMap[p.id]}` : "";
-    const tag = p.hasFile && p.validationStatus==="valid" ? " · validated" : p.policyFormat==="builtin-bot" ? " · bot" : "";
+    const tag = p.policyFormat==="python-wasi" ? (p.approved ? " · Python" : " · Python (review)") : p.hasFile && p.validationStatus==="valid" ? " · validated" : p.policyFormat==="builtin-bot" ? " · bot" : "";
     return p.name + elo + tag;
   };
 
   const opponent = policies.find(p=>p.id===policyB);
   const native = runMode==="pair" && policies.some(p=>p.id===policyA && p.canRun) &&
-    (opponent?.policyFormat==="builtin-bot" || (opponent?.hasFile && opponent.validationStatus==="valid"));
+    (opponent?.policyFormat==="builtin-bot" || (opponent?.hasFile && opponent.approved));
   const evalChipGood = native;
   const evalChipText = native && modalStatus?.reachable===false ? "Worker offline" : native ? (track==="quadruped" ? "Isaac Lab queue" : "GRF on Modal") : "Simulated preview";
   const runTitle = runMode === "pair" ? "Head-to-head" : runMode === "vs-field" ? "One vs. field" : "Round-robin";
@@ -696,7 +697,7 @@ export default function CompareApp() {
                 )}
                 {!evalChipGood && (
                   <p className="mt-2 text-xs text-subtle">
-                    Previews simulate scores without loading weights. Native runs require approved weights and available compute. See{" "}
+                    Previews simulate scores without running your function or loading weights. Native runs require approved policies and available compute. See{" "}
                     <button type="button" onClick={() => setTab("queue")} className="underline hover:text-fg">
                       Queue &amp; import
                     </button>

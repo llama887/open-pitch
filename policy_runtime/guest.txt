@@ -1,0 +1,42 @@
+# This file is an argument to the pinned WASI interpreter. It never runs under host Python.
+import struct, sys, math
+reader = sys.stdin.buffer
+writer = sys.stdout.buffer
+width = int(sys.argv[1])
+source_length, = struct.unpack("<I", reader.read(4))
+program = reader.read(source_length).decode("utf-8")
+scope = {"__name__": "submission"}
+try:
+    exec(compile(program, "<policy>", "exec"), scope)
+    decide = scope["policy"]
+    if not callable(decide):
+        raise TypeError
+except BaseException:
+    writer.write(b"E")
+    sys.exit(1)
+writer.write(b"R")
+row_format = struct.Struct("<" + str(width) + "f")
+while True:
+    header = reader.read(4)
+    if not header:
+        break
+    count, = struct.unpack("<I", header)
+    result = []
+    try:
+        for _ in range(count):
+            obs = list(row_format.unpack(reader.read(row_format.size)))
+            action = decide(obs)
+            if width == 115:
+                if type(action) is not int or not 0 <= action <= 18:
+                    raise ValueError
+                result.append(action)
+            else:
+                if type(action) not in (tuple, list) or len(action) != 12:
+                    raise ValueError
+                if any(type(x) not in (float,int) or not -1 <= x <= 1 for x in action):
+                    raise ValueError
+                result.extend(action)
+        writer.write(b"A" + struct.pack("<%df" % len(result), *result))
+    except BaseException:
+        writer.write(b"E")
+        sys.exit(1)

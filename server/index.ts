@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from
 import { extname, join, normalize, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { registerFunctions } from "./functions";
 import { cors } from "hono/cors";
 import { DATA_DIR, db, getComparison, getComparisons, getPolicies, getPolicy, PROJECT_ROOT, seedInitialData, UPLOADS_DIR } from "./db";
 import { importEvalJson } from "./importers";
@@ -55,7 +56,7 @@ function policyDownloadUrl(policy: PolicyRow, publicBase: string): string | null
 
 function checkAdmin(req: Request): boolean {
   const adminKey = process.env.ADMIN_KEY;
-  if (!adminKey) return !process.env.RAILWAY_ENVIRONMENT;
+  if (!adminKey) return false;
   const provided = req.headers.get("x-admin-key") || "";
   return provided === adminKey;
 }
@@ -86,6 +87,7 @@ function serializePolicy(p: PolicyRow, req?: Request) {
     fileName: p.file_name,
     fileSize: p.file_size,
     fileSha256: p.file_sha256,
+    approved: Boolean(p.file_sha256 && approvedPolicy(p.file_sha256)?.id === p.id && p.validation_status === "valid"),
     externalUrl: p.external_url,
     hasFile: Boolean(p.file_path),
     canRun: req ? canRun(p,req) : false,
@@ -447,6 +449,8 @@ app.get("/api/policies/:id/download", (c) => {
   });
 });
 
+registerFunctions(app, serializePolicy, checkAdmin, getPublicBaseUrl);
+
 app.post("/api/policies", async (c) => {
   const contentType = c.req.header("content-type") || "";
   let trackRaw = "";
@@ -529,6 +533,7 @@ app.post("/api/policies", async (c) => {
     fileSha256 = createHash("sha256").update(buf).digest("hex");
     const approved = approvedPolicy(fileSha256);
     if (approved) {
+      if (approved.policy_format === "python-wasi") return c.json({error:"Use the Python function form."},400);
       if (approved.track !== trackRaw) return c.json({error:"Checkpoint belongs to a different track"},400);
       linked = approved;
       id = approved.id;
@@ -794,7 +799,7 @@ app.post("/api/isaac/:id/claim", (c) => {
   if (job?.runner !== "isaac-lab" || job.status !== "queued" || job.rated)
     return c.json({error:"No queued Isaac job"},409);
   db.prepare("UPDATE comparisons SET status='running',logs='Starting Isaac Lab on Torch' WHERE id=?").run(job.id);
-  const policies = [job.policy_a_id,job.policy_b_id].map(id => ({ id, sha256:getPolicy(id)!.file_sha256 }));
+  const policies = [job.policy_a_id,job.policy_b_id].map(id => ({ id, sha256:getPolicy(id)!.file_sha256, policyFormat:getPolicy(id)!.policy_format }));
   return c.json({ job:serializeComparison(job), policies });
 });
 
@@ -845,6 +850,7 @@ app.post("/api/webhooks/modal", async (c) => {
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
+  ".py": "text/plain; charset=utf-8",
   ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",

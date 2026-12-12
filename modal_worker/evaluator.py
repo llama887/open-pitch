@@ -1,11 +1,11 @@
-"""Open Pitch — Modal Cloud Evaluator for PufferFootball & Quadruped Soccer.
+"""Open Pitch — Modal Cloud Evaluator for GRF and Go2.
 
 Deploy to Modal workspace `vinitsky-eugene`:
     modal deploy modal_worker/evaluator.py --profile vinitsky-eugene
 
 Exposes a FastAPI ASGI control plane:
   GET  /health           — workspace & worker readiness check
-  POST /validate         — fast checkpoint inspection (PyTorch weights_only=True / ONNX)
+  POST /validate         — isolated function check or approved checkpoint inspection
   POST /dispatch         — spawns async evaluation workers and returns modal_call_id
   GET  /status/{call_id} — polls a spawned Modal FunctionCall
 """
@@ -42,56 +42,34 @@ api_image = (
     )
 )
 
-# 2. PufferFootball GRF image (compiles llama887/puffer-football C++ engine once & caches it)
-grf_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install(
-        "git",
-        "cmake",
-        "build-essential",
-        "pkg-config",
-        "libgl1-mesa-dev",
-        "libegl1-mesa-dev",
-        "libglu1-mesa-dev",
-        "libsdl2-dev",
-        "libsdl2-image-dev",
-        "libsdl2-ttf-dev",
-        "libsdl2-gfx-dev",
-        "libboost-all-dev",
-        "curl",
-    )
-    .pip_install(
-        "pip<24",
-        "setuptools==65.5.0",
-        "wheel==0.38.4",
-        "numpy<2",
-        "pygame",
-        "opencv-python-headless",
-        "psutil",
-        "absl-py",
-        "httpx>=0.27.0",
-        "gymnasium>=0.29.1",
-        "pufferlib>=3.0,<3.1",
-        "torch>=2.3.0",
-    )
-    .run_commands(
-        "git clone --depth 1 --branch adr-bot-ladder https://github.com/llama887/puffer-football.git /opt/puffer-football",
-    )
-)
-_GRF_OVERLAY = Path(__file__).parent / "grf_overlay"
-if _GRF_OVERLAY.exists():
-    grf_image = (
-        grf_image.add_local_dir(_GRF_OVERLAY, "/opt/grf_overlay", copy=True).run_commands(
-            "cp -rf /opt/grf_overlay/* /opt/puffer-football/",
-            "cd /opt/puffer-football && rm -rf gfootball_engine third_party/gfootball_engine/fonts && CMAKE_ARGS='-DCMAKE_POLICY_VERSION_MINIMUM=3.5' pip install --no-deps --no-build-isolation .",
-            "pip install --no-build-isolation 'gym==0.21.0'",
-        )
-    )
+# Independently versioned native engine (directions16), identical to the benchmark image.
+# The website repo owns the adapters. No local model directory or research checkout is mounted.
+runtime_dir = Path(__file__).resolve().parents[1] / "policy_runtime"
+if not modal.is_local():
+    # Deployed functions use their image filesystem.
+    runtime_dir = Path("/opt/policy_runtime")
+
+
+def with_runtime(image):
+    return (image.add_local_dir(runtime_dir, "/opt/policy_runtime", copy=True,
+                                ignore=["**/__pycache__/**", "**/*.pyc"])
+            .run_commands("chmod 755 /opt/policy_runtime/bin/wasmtime && test -f /opt/policy_runtime/bin/python.cwasm"))
+
+
+if modal.is_local():
+    grf_image = with_runtime(modal.Image.from_id(os.environ.get("OPEN_PITCH_GRF_IMAGE", "im-Ps9bUMfhVEYiOydaCNVgjZ")))
+    check_image = with_runtime(modal.Image.debian_slim(python_version="3.11"))
 else:
-    grf_image = grf_image.run_commands(
-        "cd /opt/puffer-football && rm -rf gfootball_engine third_party/gfootball_engine/fonts && CMAKE_ARGS='-DCMAKE_POLICY_VERSION_MINIMUM=3.5' pip install --no-deps --no-build-isolation .",
-        "pip install --no-build-isolation 'gym==0.21.0'",
-    )
+    grf_image = check_image = api_image
+
+
+@app.function(image=check_image, block_network=True, restrict_modal_access=True, single_use_containers=True,
+              cpu=(1, 1), memory=(512, 512), timeout=20, max_containers=2, retries=0)
+def check_function(track: str, source: bytes) -> dict:
+    sys.path.insert(0, "/opt/policy_runtime")
+    from sandbox import check_policy
+    return check_policy(track, source)
+
 
 def _download_artifact(url: str, path: Path, expected: str) -> str:
     """Only read the site's private artifact endpoint. Never forward credentials to submitted URLs."""
@@ -234,18 +212,41 @@ def validate_checkpoint_fn(payload: dict[str, Any]) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "policy.pt"
             sha = _download_artifact(payload["download_url"], path, payload["sha256"])
-            report = _inspect_checkpoint_file(path, payload["track"], payload["policy_format"])
+            if payload["policy_format"] == "python-wasi":
+                if path.stat().st_size > 32768:
+                    return {"ok": False, "message": "Policy file too large."}
+                report = check_function.remote(payload["track"], path.read_bytes())
+            else:
+                report = _inspect_checkpoint_file(path, payload["track"], payload["policy_format"])
             return {**report, "sha256": sha}
     except Exception as exc:
         return {"ok": False, "message": f"Checkpoint inspection failed ({type(exc).__name__})"}
 
 
-@app.function(image=grf_image, secrets=[shared_secret], cpu=4, memory=8192, timeout=600, max_containers=1)
+@app.function(image=api_image, secrets=[shared_secret], timeout=650, max_containers=1, retries=0)
 def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
-    """Run only native inference. Missing weights and engine errors fail the job."""
-    job_id = job["job_id"]
-    callback_url = job.get("callback_url")
-    secret = os.environ["OPEN_PITCH_MODAL_SECRET"]
+    """The networked broker downloads artifacts but never runs a participant's code."""
+    files = {}
+    with tempfile.TemporaryDirectory() as directory:
+        for side in "ab":
+            pol = job["policy_" + side]
+            if pol["policy_format"] == "builtin-bot":
+                continue
+            if pol["policy_format"] not in ("grf-pt", "python-wasi"):
+                raise ValueError("Unsupported GRF policy")
+            path = Path(directory) / side
+            _download_artifact(pol["download_url"], path, pol["sha256"])
+            files[side] = path.read_bytes()
+    result = play_grf.remote(job, files)
+    _post_callback(job.get("callback_url"), os.environ["OPEN_PITCH_MODAL_SECRET"],
+                   {"job_id": job["job_id"], "status": "completed", "result": result})
+    return result
+
+
+@app.function(image=grf_image, block_network=True, restrict_modal_access=True, single_use_containers=True,
+              cpu=(4, 4), memory=(8192, 8192), timeout=550, max_containers=1, retries=0)
+def play_grf(job: dict[str, Any], files: dict[str, bytes]) -> dict:
+    """No secrets, network, volumes or Modal API permissions in the game container."""
     pol_a, pol_b = job["policy_a"], job["policy_b"]
     episodes, seed = job["episodes"], job["seed"]
     swap_sides, conditions = job["swap_sides"], job["conditions"]
@@ -256,8 +257,13 @@ def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
                 if pol["control_arm"] not in ("idle", "random", "bot:easy", "bot:medium", "bot:hard"):
                     raise ValueError("Unsupported defence")
                 return pol["control_arm"]
-            local = Path(directory) / f"{side}.pt"
-            artifacts[side] = _download_artifact(pol["download_url"], local, pol["sha256"])
+            data = files[side]
+            artifacts[side] = hashlib.sha256(data).hexdigest()
+            if not hmac.compare_digest(artifacts[side], pol["sha256"]):
+                raise ValueError("Artifact hash mismatch")
+            suffix = ".policy" if pol["policy_format"] == "python-wasi" else ".pt"
+            local = Path(directory) / (side + suffix)
+            local.write_bytes(data)
             return str(local)
 
         spec_a = resolve_spec(pol_a, "a")
@@ -281,7 +287,7 @@ def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
             out_path = str(Path(directory) / "match.json")
             cmd = [
                 sys.executable,
-                "/opt/puffer-football/scripts/attack_vs_defence.py",
+                "/opt/policy_runtime/grf_entry.py",
                 "--checkpoint",
                 atk_spec,
                 "--defence",
@@ -368,11 +374,10 @@ def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
             "goalsB": total_l,
             "scoreA": overall_score,
             "episodes": total_ep,
-            "details": {"runner": "modal-grf", "sha256": artifacts, "conditions": cond_details},
+            "details": {"runner": "modal-grf", "formats": [pol_a["policy_format"], pol_b["policy_format"]], "sha256": artifacts, "conditions": cond_details},
             "logs": "\n".join(logs_parts),
             "matches": per_cond_matches,
         }
-        _post_callback(callback_url, secret, {"job_id": job_id, "status": "completed", "result": result})
         return result
 
 
@@ -395,7 +400,7 @@ def web_api():
             "ok": True,
             "app": APP_NAME,
             "workspace": "vinitsky-eugene",
-            "workers": ["validate_checkpoint_fn", "eval_puffer_grf"],
+            "workers": ["validate_checkpoint_fn", "check_function", "eval_puffer_grf", "play_grf"],
         }
 
     @api.post("/validate")

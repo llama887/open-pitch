@@ -3,8 +3,8 @@ export const SITE = {
   name: "Open Pitch",
   tagline: "AI Soccer Challenge",
   description:
-    "Compete in Google Research Football 11v11 or Quadruped Go2 2v2. Submit checkpoints, compare policies and explore real match results.",
-  repo: "https://github.com/llama887/puffer-football",
+    "Compete in Google Research Football 11v11 or Quadruped Go2 2v2. Submit Python functions or checkpoints, compare policies and explore real match results.",
+  repo: "https://github.com/llama887/open-pitch",
   grfRepo: "https://github.com/llama887/puffer-football",
 };
 
