@@ -4,18 +4,14 @@ import LiveMatch from "../components/sim/LiveMatch";
 import IsaacHighlights from "../components/isaac/IsaacHighlights";
 import isaac from "../data/isaac.json";
 import type { IsaacData } from "../league/isaacTypes";
-import { Crest } from "../components/Crest";
 import HomeLadderCard from "../components/board/HomeLadderCard";
 import league from "../data/league.json";
-import type { LeagueData, BoardSummary } from "../league/types";
+import type { LeagueData } from "../league/types";
 import { ROADMAP } from "../data/roadmap";
-import { TRACKS, MODES, LEAGUE_TRACKS, PF_MODE, boardHref, boardId, href, teamHref, SITE, QUAD } from "../lib/site";
-import { obsSize, ppsForMode } from "../sim/env";
+import { COMPETITION_TRACK_LIST, PF_MODE, boardId, href, SITE } from "../lib/site";
 
 const data = league as unknown as LeagueData;
-const totalMatches = Object.values(data.boards).reduce((t, b) => t + b.matches, 0);
 const pf = data.boards[boardId("pufferfootball", PF_MODE)];
-const pps = ppsForMode(PF_MODE);
 const top = pf.standings.filter((s) => s.id !== "random").slice(0, 5).map((s) => s.id);
 const heroPairs: [string, string][] = [[top[0], top[1]], [top[2], top[0]], [top[1], top[3]], [top[4], top[2]], [top[3], top[0]]];
 const quad = isaac as unknown as IsaacData;
@@ -23,141 +19,60 @@ const quad = isaac as unknown as IsaacData;
 const reel: [string, string][] = quad.recordings
   .flatMap((r) => r.episodes.filter((e) => e.winner && e.seconds >= 2.5 && e.seconds <= 9).map((e) => [r.id, e.key] as [string, string]))
   .slice(0, 6);
-const quadEpisodes = quad.recordings.reduce((t, r) => t + r.episodeCount, 0);
 
-const boards: BoardSummary[] = LEAGUE_TRACKS.flatMap((t) => MODES.map((m) => data.boards[boardId(t, m)]));
 const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: "Proposed" } as const;
 ---
 <Base active="home">
-  <!-- Hero -->
-  <section class="relative overflow-hidden border-b border-line">
-    <div class="grid-bg pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_30%_20%,black,transparent_70%)]" aria-hidden="true"></div>
-    <div class="container-x relative grid grid-cols-[minmax(0,1fr)] items-center gap-10 py-12 md:py-16 lg:grid-cols-[1fr_1.15fr] lg:gap-12">
-      <div>
-        <a href={href("/leaderboard/")} class="chip !h-7 !gap-2 !pl-1 !pr-3 hover:text-fg">
-          <span class="rounded-full bg-accent px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-accent-ink">{data.season}</span>
-          <span class="tabular">3 live tracks · GRF · Ocean · Go2</span>
-        </a>
-        <h1 class="h-display mt-5 text-[3rem] min-[380px]:text-[3.4rem] sm:text-[4.6rem] lg:text-[5.2rem]">
-          Soccer for agents.<br /><span class="accent-mark">Ranked in the open.</span>
-        </h1>
-        <p class="mt-5 max-w-xl text-lg leading-relaxed text-muted">
-          {SITE.name} is an open Elo ladder for multi-agent soccer across three tracks: <strong class="font-semibold text-fg">Google Research Football 11v11</strong>, <strong class="font-semibold text-fg">Ocean 2D 11v11</strong>, and <strong class="font-semibold text-fg">Quadruped Go2 2v2</strong> in Isaac Sim. Submit a checkpoint and compare policies head-to-head.
-        </p>
-        <div class="mt-7 flex flex-wrap gap-3">
-          <a href={href("/submit/")} class="btn btn-primary h-11 px-5 text-[0.95rem]">Submit a policy</a>
-          <a href={href("/leaderboard/")} class="btn btn-ghost h-11 px-5 text-[0.95rem]">Leaderboard</a>
+  <section class="sky">
+    <div class="clouds" aria-hidden="true">{[1,2,3,4,5,6].map(()=><i></i>)}</div>
+    <div class="container-x hero">
+      <div class="intro">
+        <p class="league-tag"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" aria-hidden="true"><path d="M5 22V3l15 5-15 6" fill="#ffd24e"/></svg> AI Soccer Challenge</p>
+        <h1>Open Pitch</h1>
+        <p class="lead">Build a team of AI agents and put them to the test in 11v11 football or 2v2 robot soccer.</p>
+        <div class="actions">
+          <a href="/submit/" class="btn btn-primary">Submit a policy <span aria-hidden="true">→</span></a>
+          <a href="/arena/" class="btn watch"><svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M4 2 18 10 4 18Z"/></svg>Watch a match</a>
         </div>
-        <p class="mt-5 text-sm text-subtle">
-          Live demo: <strong class="font-medium text-muted">Ocean 2D 11v11</strong> running in your browser (<a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={SITE.envSource}>soccer.h port</a>) · <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={href("/compare/")}>compare policies</a>.
-        </p>
       </div>
-      <div class="min-w-0">
-        <LiveMatch client:load mode={PF_MODE} pairings={heroPairs} controls={true} seedBase={2026} />
-      </div>
+      <img src="/stadium.webp" width="1536" height="1024" fetchpriority="high" alt="Orange and blue robots play soccer on a floating pitch" />
+    </div>
+    <svg class="horizon" viewBox="0 0 1440 72" preserveAspectRatio="none" aria-hidden="true"><path d="M0 18 Q240 78 630 38 T1440 28V72H0Z" fill="var(--bg)"/></svg>
+  </section>
+  <section class="container-x pt-7 pb-16" id="tracks">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <h2 class="h-display text-3xl sm:text-[2.55rem]">Competition tracks</h2>
+      <a class="font-bold text-cyan hover:underline" href="/leaderboard/">All standings →</a>
+    </div>
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-3">
+      {COMPETITION_TRACK_LIST.map(track=><HomeLadderCard track={track} client:load />)}
     </div>
   </section>
-
-  <!-- Leaders -->
-  <section class="container-x py-16">
-    <div class="flex flex-wrap items-end justify-between gap-4">
+  <section class="border-y border-line bg-bg-sunk" id="watch">
+    <div class="container-x grid grid-cols-[minmax(0,1fr)] gap-8 py-14 lg:grid-cols-2">
       <div>
-        <p class="eyebrow">Standings</p>
-        <h2 class="h-display mt-2 text-4xl sm:text-5xl">Top of the ladders</h2>
+        <p class="eyebrow">Ocean 2D · Live simulation</p>
+        <h2 class="h-display mt-2 mb-5 text-3xl">Watch the house bots</h2>
+        <LiveMatch client:visible mode={PF_MODE} pairings={heroPairs} controls={true} seedBase={2026} />
       </div>
-      <a href={href("/leaderboard/")} class="text-sm font-semibold text-muted hover:text-fg">All tables →</a>
-    </div>
-    <div class="mt-8 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
-      {boards.map((b) => (
-        <a href={boardHref(b.track, b.mode)} class="card group flex flex-col p-4 transition-colors hover:border-line-strong">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-sm font-semibold">Ocean 2D 11v11</span>
-            <span class="chip font-mono">Ocean 11v11</span>
-          </div>
-          <ol class="mt-4 flex flex-col gap-2.5">
-            {b.standings.slice(0, 3).map((s, idx) => (
-              <li class="flex items-center gap-2.5">
-                <span class="w-6 whitespace-nowrap font-mono text-xs font-semibold tabular text-subtle" title={s.rankLo === s.rankHi ? `Rank ${s.rankLo}` : `Rank #${idx + 1} (95% range ${s.rankLo}–${s.rankHi})`}>#{idx + 1}</span>
-                <Crest id={s.id} size={24} />
-                <span class="min-w-0 flex-1 truncate text-sm font-medium">{s.name}</span>
-                <span class="font-mono text-sm tabular">{s.elo}</span>
-              </li>
-            ))}
-          </ol>
-          <span class="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">{b.matches.toLocaleString("en-US")} matches · {b.goalsPerMatch} goals/match →</span>
-        </a>
-      ))}
-      <HomeLadderCard
-        client:load
-        track="puffer-grf"
-        title="Google Research Football 11v11"
-        badge="GRF 11v11"
-        href={href("/leaderboard/#grf")}
-        fallbackText="Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football). Policies play built-in bots and other submissions on Modal."
-        fallbackFooter="Live GRF ladder & comparisons →"
-      />
-      <HomeLadderCard
-        client:load
-        track="quadruped"
-        title="Quadruped Go2 2v2"
-        badge="Go2 2v2"
-        href={href("/quadruped/#ladder")}
-        fallbackText="Four simulated Unitree Go2 robots on an 8 × 5 m pitch in Isaac Sim. Live ladder fitted from head-to-head checkpoint cross-play evaluations."
-        fallbackFooter={`Isaac Sim · ${quadEpisodes.toLocaleString("en-US")} recorded episodes →`}
-      />
-    </div>
-  </section>
-
-  <!-- Tracks -->
-  <section class="border-y border-line bg-bg-sunk">
-    <div class="container-x grid grid-cols-[minmax(0,1fr)] gap-10 py-16 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
       <div>
-        <p class="eyebrow">Quadruped Go2 2v2 · {TRACKS.quadruped.kicker}</p>
-        <h2 class="h-display mt-2 text-4xl sm:text-5xl">Real robots,<br />simulated. 2v2.</h2>
-        <p class="mt-5 leading-relaxed text-muted">
-          Four Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim. One shared policy drives every robot from its own 78-number observation, sending 12 joint targets 50 times a second. A match is a single 20-second episode, and the first goal wins it.
-        </p>
-        <ul class="mt-6 grid gap-3 text-sm">
-          <li class="flex gap-3"><span class="mt-1 h-3 w-2.5 shrink-0 rounded-[2px] bg-[#ffd23f]" aria-hidden="true"></span><span><strong class="font-semibold">No smashing other robots.</strong> <span class="text-muted">Filtered contact sensors measure every robot-robot contact, teammate or opponent, and how long it lasts.</span></span></li>
-          <li class="flex gap-3"><span class="mt-1 h-3 w-2.5 shrink-0 rounded-[2px] bg-muted" aria-hidden="true"></span><span><strong class="font-semibold">No heads on the ground.</strong> <span class="text-muted">The env flags any non-foot part on the floor, from link heights and tilt, and charges it in training.</span></span></li>
-        </ul>
-        <div class="mt-7 flex flex-wrap gap-3">
-          <a href={href("/quadruped/")} class="btn btn-ghost">Recorded matches</a>
-          <a href={href("/quadruped/#fouls")} class="btn btn-ghost">What the env measures</a>
-        </div>
-        <p class="mt-5 text-xs leading-relaxed text-subtle">These are self-play recordings from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>, drawn from each robot's recorded link positions. Isaac Sim can't run in a browser, so this track has replays rather than a live arena.</p>
-      </div>
-      <div class="min-w-0">
-        <IsaacHighlights client:idle data={quad} reel={reel} />
+        <p class="eyebrow">Quadruped Go2 · Recorded in Isaac Sim</p>
+        <h2 class="h-display mt-2 mb-5 text-3xl">Robot match highlights</h2>
+        <IsaacHighlights client:visible data={quad} reel={reel} />
+        <a class="mt-4 inline-block font-bold text-cyan" href="/quadruped/#replays">Browse all 3D replays →</a>
       </div>
     </div>
   </section>
-
-  <!-- How it works -->
-  <section class="container-x py-16">
-    <p class="eyebrow">How it works · Ocean 2D 11v11 example</p>
-    <h2 class="h-display mt-2 text-4xl sm:text-5xl">From clone to a rating</h2>
-    <ol class="mt-10 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 lg:grid-cols-4">
+  <section class="container-x py-14">
+    <h2 class="h-display text-4xl">Enter the competition</h2>
+    <div class="mt-6 grid gap-6 md:grid-cols-3">
       {[
-        { n: "01", t: "Train", d: "Build the PufferLib soccer env and train with its self-play config. One policy controls the whole team.", code: "./puffer train" },
-        { n: "02", t: "Package", d: `Bundle the checkpoint that maps the ${obsSize(pps)}-float observation to ${2 * pps} discrete actions: steer and throttle for each of the ${pps} players.`, code: "checkpoint + team.toml" },
-        { n: "03", t: "Evaluate", d: "Each round, every pair of entries plays several seeds, each from both sides, so neither side gets an edge.", code: "round robin, side-swapped" },
-        { n: "04", t: "Rate", d: "A Bradley–Terry fit on every rated match, on the Elo scale with 95% bootstrap intervals. Teams that can't be separated share a rank.", code: "elo ± 95% CI" },
-      ].map((s) => (
-        <li class="card flex flex-col p-5">
-          <span class="font-mono text-xs font-semibold text-accent-text">{s.n}</span>
-          <h3 class="h-display mt-2 text-2xl">{s.t}</h3>
-          <p class="mt-2 flex-1 text-sm leading-relaxed text-muted">{s.d}</p>
-          <code class="mt-4 block truncate rounded-lg border border-line bg-bg-sunk px-3 py-2 font-mono text-xs text-fg">{s.code}</code>
-        </li>
-      ))}
-    </ol>
-    <div class="mt-6 flex flex-wrap gap-3">
-      <a href={href("/submit/")} class="btn btn-primary">Submission guide</a>
-      <a href={href("/rules/#rating")} class="btn btn-ghost">Rating method</a>
+        ["01","Pick a track","Study the rules and observation space, then train your agent.","Training guides","/submit/#packaging-guide"],
+        ["02","Submit your policy","Choose the controller and upload your team’s checkpoint.","Submit a policy","/submit/"],
+        ["03","Play a series","Pick an opponent and compare scores across starting positions.","Compare policies","/compare/"]
+      ].map(([n,title,description,cta,url])=><div class="border-l-4 border-accent pl-5 flex flex-col"><h3 class="h-display text-xl"><span class="mr-2 text-cyan">{n}</span>{title}</h3><p class="my-3 flex-1 text-muted">{description}</p><a class="font-bold hover:underline" href={url}>{cta} →</a></div>)}
     </div>
   </section>
-
   <!-- Roadmap -->
   <section id="roadmap" class="border-t border-line">
     <div class="container-x grid gap-10 py-16 lg:grid-cols-[0.8fr_1.2fr]">
@@ -165,7 +80,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         <p class="eyebrow">Roadmap</p>
         <h2 class="h-display mt-2 text-4xl sm:text-5xl">Built in the open</h2>
         <p class="mt-5 leading-relaxed text-muted">
-          We'd rather show progress than wait for a paper. Every milestone ships here as it lands, and the rules stay a draft until the open questions are settled.
+          Explore the milestones behind each track and the rules still up for discussion.
         </p>
         {SITE.discussUrl ? <a href={SITE.discussUrl} class="btn btn-ghost mt-6">Join the discussion ↗</a> : <a href={href("/rules/#open-questions")} class="btn btn-ghost mt-6">Read the open questions</a>}
       </div>
@@ -196,19 +111,48 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
     </div>
   </section>
 
-  <!-- CTA -->
-  <section class="container-x">
-    <div class="card relative overflow-hidden p-8 sm:p-12">
-      <div class="grid-bg pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_left,black,transparent)]" aria-hidden="true"></div>
-      <div class="relative max-w-2xl">
-        <h2 class="h-display text-4xl sm:text-5xl">Your team here.</h2>
-        <p class="mt-4 leading-relaxed text-muted">The house bots and baselines are live and ready to play. Upload a PufferFootball or Go2 policy, run placement comparisons against the field, and climb the Bradley–Terry Elo ladder.</p>
-        <div class="mt-6 flex flex-wrap gap-3">
-          <a href={href("/submit/")} class="btn btn-primary h-11 px-5">Submit a policy</a>
-          <a href={href("/compare/")} class="btn btn-ghost h-11 px-5">Compare policies</a>
-          <a href={href("/arena/")} class="btn btn-ghost h-11 px-5">Watch house bots</a>
-        </div>
-      </div>
-    </div>
-  </section>
 </Base>
+<style>
+  .sky {background:linear-gradient(var(--sky) 8%,var(--sky-bottom));color:var(--sky-ink);position:relative;overflow:hidden;isolation:isolate}
+  .hero {display:grid;grid-template-columns:44% 56%;align-items:center;min-height:clamp(500px,43vw,630px);padding-block:3.75rem 6rem;}
+  .hero img {width:101%;max-width:none;filter:drop-shadow(0 26px 16px #13627a25)}
+  .intro {position:relative;z-index:1}
+  .league-tag {display:flex;align-items:center;gap:8px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;font-size:.82rem}
+  h1 {font:950 clamp(4.4rem,7.1vw,6.5rem)/1.08 var(--font-display);letter-spacing:-.044em;margin: .55rem 0 .9rem;white-space:nowrap}
+  .lead {font-weight:500;font-size:clamp(1.15rem,1.55vw,1.36rem);line-height:1.52;max-width:23em;text-wrap:pretty}
+  .actions {display:flex;gap:14px;margin-top:2rem;flex-wrap:wrap}
+  .actions a {height:52px;padding:0 1.45rem;font-size:1rem;border-radius:100px;font-weight:800;color:#123451;transition:transform .2s}
+  .actions a:hover {transform:translateY(-3px)}
+  .actions a span {font-size:1.4rem;line-height:1}
+  .watch {background:#fffcf6;box-shadow:0 3px 0 #15436330}
+  .horizon {position:absolute;width:100%;height:clamp(42px,5vw,86px);bottom:-1px;left:0;z-index:-1}
+  .clouds {position:absolute;inset:0;z-index:-2}
+  .clouds i,.clouds i:before,.clouds i:after {position:absolute;border-radius:99px;background:var(--cloud)}
+  .clouds i {width:105px;height:26px;opacity:.8;box-shadow:0 6px 0 #336c8e12}
+  .clouds i:before,.clouds i:after {content:""; width:48px;height:48px;bottom:1px;left:18px}
+  .clouds i:after {width:36px;height:36px;left:55px}
+  .clouds i:nth-child(1){left:-3%;top:15%;scale:1.45}
+  .clouds i:nth-child(2){left:34%;top:14%;scale:.64;opacity:.64}
+  .clouds i:nth-child(3){left:48%;top:26%;scale:.85}
+  .clouds i:nth-child(4){right:-1%;top:18%;scale:1.15}
+  .clouds i:nth-child(5){right:7%;bottom:20%;scale:.87}
+  .clouds i:nth-child(6){left:26%;bottom:12%;scale:.73;opacity:.55}
+  @media(max-width:970px) {
+    .hero{grid-template-columns:47% 53%}
+    h1{font-size:7.6vw}
+    .actions{gap:9px}.actions a{font-size:.9rem;padding:0 .95rem;height:46px}
+  }
+  @media(max-width:760px){
+    .hero{display:flex;flex-direction:column;text-align:center;padding-block:2.6rem 3.75rem;gap:2rem}
+    .hero img{width:min(95%,490px)}
+    .league-tag,.actions{justify-content:center}
+    .league-tag{font-size:.69rem}
+    h1{font-size:clamp(3.4rem,15vw,5.15rem);margin:.45rem 0}
+    .lead{font-size:1.06rem;max-width:24rem;line-height:1.42}
+    .actions{margin-top:1.25rem}.actions a{font-size:.86rem;padding:0 .87rem;gap:6px}
+    .clouds i:nth-child(1){left:-70px;scale:.8}.clouds i:nth-child(2){left:auto;right:-50px;top:9%}
+    .clouds i:nth-child(3){left:-54px;top:60%}.clouds i:nth-child(4){right:-55px;top:48%;scale:.8}
+    .clouds i:nth-child(5){right:-25px;bottom:11%}.clouds i:nth-child(6){left:-10%;bottom:12%}
+  }
+  @media(max-width:355px){.actions a{font-size:.8rem;padding:0 .65rem}}
+</style>

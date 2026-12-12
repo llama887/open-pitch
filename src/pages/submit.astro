@@ -1,13 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
 import SubmitApp from "../components/submit/SubmitApp";
-import league from "../data/league.json";
-import type { LeagueData } from "../league/types";
 import { obsSize, ppsForMode } from "../sim/env";
-import { PF_MODE, SITE, boardId, href } from "../lib/site";
+import { PF_MODE, href } from "../lib/site";
 
-const data = league as unknown as LeagueData;
-const target = data.boards[boardId("pufferfootball", PF_MODE)].standings[0];
 const N = ppsForMode(PF_MODE);
 const OBS = obsSize(N);
 const steps = [
@@ -18,14 +14,11 @@ const steps = [
   { id: "send", title: "Submit" },
 ];
 ---
-<Base title="Submit a policy" active="submit" description="Train an 11v11 soccer team with PufferLib, package the policy, and get rated on the PufferFootball ladder.">
-  <section class="border-b border-line">
-    <div class="container-x py-12">
-      <p class="eyebrow">Submit</p>
-      <h1 class="h-display mt-3 text-5xl sm:text-6xl">Get your team rated</h1>
-      <p class="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
-        Choose a track, upload a checkpoint or link, and run placement matches against the baselines.
-      </p>
+<Base title="Submit a policy" active="submit" description="Upload your policy for Google Research Football, Ocean 2D or Quadruped Go2.">
+  <section class="field-head">
+    <div class="container-x">
+      <h1 class="h-display">Submit a policy</h1>
+      <p>Choose a track and upload your team’s checkpoint for validation.</p>
     </div>
   </section>
 
@@ -38,7 +31,7 @@ const steps = [
       <p class="eyebrow">Walkthrough · Ocean 2D 11v11</p>
       <h2 class="h-display mt-1 text-4xl">Training &amp; packaging guide (Ocean 2D 11v11)</h2>
       <p class="mt-2 max-w-2xl text-sm text-muted">
-        Build and train on PufferLib Ocean 11v11, or package a deterministic JavaScript / ONNX policy for instant server-side matches.
+        Build and train on PufferLib Ocean 11v11, or package a deterministic JavaScript policy for instant server-side matches.
       </p>
     </div>
     <div class="container-x mb-6 hidden" data-guide-panel="puffer-grf">
@@ -60,7 +53,7 @@ const steps = [
         </div>
         <div class="card p-5">
           <span class="font-mono text-xs font-semibold text-accent-text">03 · UPLOAD</span>
-          <h3 class="h-display mt-1 text-2xl">PyTorch .pt / ONNX</h3>
+          <h3 class="h-display mt-1 text-2xl">PyTorch .pt</h3>
           <p class="mt-2 text-sm text-muted">Upload a <code class="font-mono text-xs">weights_only=True</code> safe checkpoint above (or via <code class="font-mono text-xs">curl</code>) to inspect tensor shapes and queue matches on Modal.</p>
         </div>
       </div>
@@ -187,11 +180,11 @@ code        = <span class="s">"https://github.com/you/your-team"</span></pre>
         </details>
         <details class="mt-3 border-b border-line pb-3">
           <summary class="cursor-pointer font-semibold">How do quadruped entries work?</summary>
-          <p class="mt-2 text-muted">They are checkpoints for the Isaac Sim 2v2 env: an MLP that maps the 78-float per-robot observation to 12 joint targets, in position or velocity control. They are rated by playing other checkpoints with the project's <code class="font-mono text-xs">eval_team.py</code>. Intake opens with the baseline release; see the <a class="underline" href={href("/quadruped/#ladder")}>quadruped ladder</a>.</p>
+          <p class="mt-2 text-muted">They are checkpoints for the Isaac Sim 2v2 env: an MLP that maps the 78-float per-robot observation to 12 joint targets, in position or velocity control. They are rated by playing other checkpoints with the project's <code class="font-mono text-xs">eval_team.py</code>. See the <a class="underline" href={href("/quadruped/#ladder")}>quadruped ladder</a>.</p>
         </details>
         <details class="mt-3">
           <summary class="cursor-pointer font-semibold">How often do ratings update?</summary>
-          <p class="mt-2 text-muted">Once per eval round. New entries play everyone in their first round, so ratings settle quickly.</p>
+          <p class="mt-2 text-muted">The standings update after each rated evaluation. Unrated tests and simulated previews leave Elo unchanged.</p>
         </details>
       </div>
     </aside>

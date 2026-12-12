@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ComparisonRow, PolicyRow, TrackId } from "./types";
+import type { ComparisonRow, PolicyRow } from "./types";
 
 /**
  * Deterministic, calibrated black-box evaluator simulator used when Modal is
@@ -47,49 +47,6 @@ function latentStrength(policy: PolicyRow): number {
   return -0.4 + r() * 1.75;
 }
 
-export function validateSimulatedCheckpoint(policy: {
-  track: TrackId;
-  policyFormat: string;
-  fileName?: string | null;
-  fileSize?: number | null;
-  externalUrl?: string | null;
-  controlArm?: string | null;
-}) {
-  const sizeKb = policy.fileSize ? Math.max(1, Math.round(policy.fileSize / 1024)) : null;
-  if (policy.track === "quadruped") {
-    return {
-      ok: true,
-      simulated: true,
-      format: "pytorch-quad-go2",
-      obs_dim: 78,
-      act_dim: 12,
-      control_arm: policy.controlArm || "position",
-      has_adr_state: true,
-      message: `Validated Go2 2v2 policy (78 -> 12, ${policy.controlArm || "position"} control${sizeKb ? `, ${sizeKb} KB` : ""}) · black-box sim worker ready`,
-    };
-  }
-  if (policy.track === "puffer-grf") {
-    const obsDim = policy.controlArm === "simple115" ? 115 : 220;
-    return {
-      ok: true,
-      simulated: true,
-      format: "pytorch-grf",
-      obs_dim: obsDim,
-      act_dim: 19,
-      control_arm: policy.controlArm || "entity",
-      message: `Validated PufferFootball GRF policy (${obsDim} obs -> 19 actions${sizeKb ? `, ${sizeKb} KB` : ""}) · black-box sim worker ready`,
-    };
-  }
-  return {
-    ok: true,
-    simulated: true,
-    format: policy.policyFormat,
-    obs_dim: 207,
-    act_dim: 22,
-    message: `Validated Ocean 2D checkpoint (207 -> 22${sizeKb ? `, ${sizeKb} KB` : ""}) · black-box sim worker ready`,
-  };
-}
-
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -133,11 +90,10 @@ export function startSimulatedModalJob(opts: {
     const rng = seededRand(`job:${comp.id}:${comp.seed}:${policyA.id}:${policyB.id}`);
     const sA = latentStrength(policyA);
     const sB = latentStrength(policyB);
-    const workerSpec = comp.track === "quadruped" ? "NVIDIA L4 GPU · Isaac Sim 4.5 (sim)" : "4 vCPU · GRF 11v11 (sim)";
 
     const logLines: string[] = [
-      `[0.0s] Provisioned black-box worker (${workerSpec})`,
-      `[0.6s] Loaded ${policyA.name} vs ${policyB.name} (${comp.episodes} eps, swap=${Boolean(comp.swap_sides)})`,
+      `Simulated preview only. No policy weights loaded.`,
+      `${policyA.name} vs ${policyB.name}`,
     ];
     callbacks.onProgress(logLines.join("\n"));
 
@@ -251,7 +207,7 @@ export function startSimulatedModalJob(opts: {
       details: {
         runner: comp.runner,
         simulated: true,
-        workerSpec,
+        workerSpec: "preview",
         conditions: condBreakdown,
       },
       logs: logLines.join("\n"),

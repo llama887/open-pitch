@@ -59,10 +59,10 @@ function ensurePolicy(opts: {
 
 export function importEvalJson(
   payload: any,
-  opts?: { trackHint?: TrackId; policyAName?: string; policyBName?: string; controlArm?: string },
+  opts?: { archive?: { id: string; createdAt: string }; trackHint?: TrackId; policyAName?: string; policyBName?: string; controlArm?: string },
 ): { comparisonId: string; track: TrackId; policyA: string; policyB: string; episodes: number; summary: string } {
-  const now = new Date().toISOString();
-  const comparisonId = `cmp-imp-${randomUUID().slice(0, 8)}`;
+  const now = opts?.archive?.createdAt ?? new Date().toISOString();
+  const comparisonId = opts?.archive?.id ?? `cmp-imp-${randomUUID().slice(0, 8)}`;
 
   // Format 1: Go2 Quadruped eval_team.py JSON -> { red, blue, results: { cond: { all: { episodes, win, draw, loss, falls, floor_share } } } }
   if (payload && typeof payload === "object" && payload.red && payload.blue && payload.results && typeof payload.results === "object") {

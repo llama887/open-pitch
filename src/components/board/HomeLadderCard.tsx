@@ -1,64 +1,30 @@
 import { useEffect, useState } from "react";
+import { ArrowRight, Trophy } from "lucide-react";
 import type { LiveLeaderboard, TrackId } from "../../../server/types";
+import { tracks, TrackIcon } from "../Tracks";
 
-interface Props {
-  track: TrackId;
-  title: string;
-  badge: string;
-  href: string;
-  fallbackText: string;
-  fallbackFooter: string;
-}
-
-export default function HomeLadderCard({ track, title, badge, href, fallbackText, fallbackFooter }: Props) {
+export default function HomeLadderCard({ track }: { track: TrackId }) {
   const [board, setBoard] = useState<LiveLeaderboard | null>(null);
-
+  const meta = tracks[track];
   useEffect(() => {
-    let active = true;
-    fetch(`/api/leaderboard?track=${encodeURIComponent(track)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: LiveLeaderboard | null) => {
-        if (active && data) setBoard(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+    const controller = new AbortController();
+    fetch("/api/leaderboard?track="+track, {signal:controller.signal})
+      .then(r=> r.ok ? r.json() : null).then(setBoard).catch(()=>{});
+    return () => controller.abort();
   }, [track]);
-
-  const top3 = board?.standings?.slice(0, 3) ?? [];
-
-  return (
-    <a href={href} className="card group flex flex-col p-4 transition-colors hover:border-line-strong">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold">{title}</span>
-        <span className="chip font-mono">{badge}</span>
-      </div>
-
-      {top3.length > 0 ? (
-        <ol className="mt-4 flex flex-1 flex-col gap-2.5">
-          {top3.map((s, idx) => (
-            <li key={s.id} className="flex items-center gap-2.5">
-              <span
-                className="w-6 whitespace-nowrap font-mono text-xs font-semibold tabular text-subtle"
-                title={s.rankLo === s.rankHi ? `Rank ${s.rankLo}` : `Rank #${idx + 1} (95% range ${s.rankLo}–${s.rankHi})`}
-              >
-                #{idx + 1}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.name}</span>
-              <span className="font-mono text-sm tabular">{s.elo}</span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="mt-4 flex-1 text-sm leading-relaxed text-muted">{fallbackText}</p>
-      )}
-
-      <span className="mt-4 border-t border-line pt-3 text-xs text-subtle group-hover:text-muted">
-        {board && board.totalEpisodes > 0
-          ? `${board.standings.length} rated policies · ${board.totalEpisodes.toLocaleString("en-US")} episodes →`
-          : fallbackFooter}
-      </span>
-    </a>
-  );
+  const leader = board?.standings[0];
+  return <article className="card flex flex-col p-6">
+    <div className="flex items-center justify-between"><TrackIcon id={track}/><span className="chip">{meta.size}</span></div>
+    <h3 className="h-display mt-5 text-2xl">{meta.name}</h3>
+    <p className="mt-2 mb-6 flex-1 text-[.96rem] leading-relaxed text-muted">{meta.description}</p>
+    {leader && <div className="flex items-center gap-2 border-t border-line py-4 text-sm">
+      <Trophy size={17} aria-label="Leader" className="shrink-0 text-accent-text"/>
+      <strong className="min-w-0 truncate" title={leader.name}>{leader.name.replace(/ \(seed(\d+) · it\d+\)/, " · s$1")}</strong>
+      <span className="ml-auto whitespace-nowrap text-xs tabular text-muted">{leader.elo} Elo</span>
+    </div>}
+    <div className="flex items-center gap-4 text-sm font-bold">
+      <a className="flex flex-1 items-center justify-between border-t border-line pt-4 text-cyan hover:underline" href={"/leaderboard/#"+meta.hash}>View standings <ArrowRight size={18}/></a>
+      <a className="border-t border-line pt-4 text-muted hover:text-fg" href={"/submit/?track="+track}>Submit ↗</a>
+    </div>
+  </article>;
 }

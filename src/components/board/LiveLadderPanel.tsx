@@ -80,7 +80,7 @@ export default function LiveLadderPanel({
       </div>
     );
   }
-  if (!board) return null;
+  if (!board) return <p role="alert">Standings are unavailable. Please reload to try again.</p>;
 
   const hasSubmissions = board.standings.some((s) => s.kind === "submission");
   const hasBaselines = board.standings.some((s) => s.kind === "baseline");
@@ -111,15 +111,15 @@ export default function LiveLadderPanel({
 
       {board.standings.length > 0 || board.unratedPolicies.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="table-pitch min-w-[540px]">
+          <table className="table-pitch ladder">
             <thead>
               <tr>
                 <th className="!pl-4 w-16">Rank</th>
                 <th>Policy</th>
-                <th className="text-right">Elo · 95% CI</th>
+                <th className="text-right">Elo</th>
                 <th className="text-right">W–D–L</th>
-                <th className="text-right" title="Unadjusted win + ½ draw share; Elo adjusts for opponent strength">Raw score</th>
-                <th className="text-right !pr-4">Head-to-head</th>
+                <th className="text-right" title="Unadjusted win + ½ draw share; Elo adjusts for opponent strength">Score</th>
+                <th className="text-right !pr-4">Matchup</th>
               </tr>
             </thead>
             <tbody>
@@ -133,9 +133,9 @@ export default function LiveLadderPanel({
                       className="!pl-4 align-middle whitespace-nowrap"
                       title={s.rankLo === s.rankHi ? `Rank ${s.rankLo}` : `Rank #${idx + 1} (95% bootstrap range ${s.rankLo}–${s.rankHi})`}
                     >
-                      <span className="h-display text-lg tabular">{idx + 1}</span>
+                      <span className="rank tabular">{idx + 1}</span>
                       {s.rankLo !== s.rankHi && (
-                        <span className="ml-1.5 font-mono text-[0.68rem] tabular text-subtle">
+                        <span className="hidden">
                           ({s.rankLo}–{s.rankHi})
                         </span>
                       )}
@@ -172,13 +172,13 @@ export default function LiveLadderPanel({
                     </td>
                     <td className="align-middle text-right font-mono tabular whitespace-nowrap">
                       <span className="font-semibold text-fg">{s.elo}</span>
-                      <span className="ml-1.5 text-xs text-subtle">
+                      <span className="block text-[.7rem] text-subtle">
                         {s.lo}–{s.hi}
                       </span>
                     </td>
                     <td className="align-middle text-right font-mono text-sm tabular text-muted whitespace-nowrap">
                       <span>{s.w}–{s.d}–{s.l}</span>
-                      <span className="ml-1.5 text-[0.68rem] text-subtle">({s.games.toLocaleString("en-US")})</span>
+                      <span className="block text-[0.68rem] text-subtle">({s.games.toLocaleString("en-US")})</span>
                     </td>
                     <td className="align-middle text-right font-mono text-sm tabular whitespace-nowrap">
                       {s.scorePct.toFixed(1)}%
@@ -186,7 +186,7 @@ export default function LiveLadderPanel({
                     <td className="align-middle text-right !pr-4 whitespace-nowrap">
                       <a
                         href={`/compare/?track=${track}&a=${encodeURIComponent(s.id)}&tab=diff`}
-                        className="text-xs font-semibold text-accent-text hover:underline"
+                        className="text-xs font-bold text-cyan hover:underline"
                       >
                         Compare →
                       </a>
@@ -214,7 +214,7 @@ export default function LiveLadderPanel({
                       )}
                     </td>
                     <td colSpan={3} className="align-middle text-right font-mono text-xs text-subtle">
-                      Awaiting placement matches
+                      Unrated
                     </td>
                     <td className="align-middle text-right !pr-4 whitespace-nowrap">
                       <a

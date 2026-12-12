@@ -63,3 +63,27 @@ These scripts drove the UI hill-climb: screenshots reviewed by a two-model counc
 | `npm run shots -- shots/round-N` | Full-page screenshots of every page: desktop and mobile, dark and light. |
 
 The scripts expect `npm run preview` to be running. Install Chromium once with `npx playwright install chromium`.
+
+## Production evaluations
+
+Build with `npm ci && npm run build` on Node 24. Use a persistent Railway volume
+mounted at `/data`. The SQLite database and private uploads live under `DATA_DIR`.
+An empty database restores the public December 11 benchmark aggregates by ID.
+Run `node scripts/check-evaluator.mjs` after building for an isolated loopback test.
+
+Configure `PUBLIC_URL`, `MODAL_BASE_URL`, `OPEN_PITCH_MODAL_SECRET` (the same value in the
+Modal secret named `open-pitch-bridge`) and a separate `ADMIN_KEY` for rated imports.
+The worker accepts artifacts only from the production origin. Deploy the evaluator with
+`modal deploy modal_worker/evaluator.py` using the matching directions16 engine and policy
+loader under the ignored `modal_worker/grf_overlay` directory.
+
+Set `OPEN_PITCH_APPROVED` to a comma-separated list of `sha256:policy-id` pairs
+for verified existing entries. Each matching upload gets a two-hour, HTTP-only
+run cookie. The default native budget is one job per track for this database.
+`OPEN_PITCH_RUN_LIMIT` caps total attempts per track, including failures. Only
+unrated pairwise jobs of 2–64 episodes can run. GRF uses the Modal CPU worker.
+Go2 requires an operator to claim a single job with `python scripts/isaac/run_job.py --help`
+and a configured SSH/Slurm host with Isaac Lab and the paired held-out evaluator.
+The operator process needs `PUBLIC_URL` and `OPEN_PITCH_MODAL_SECRET`. The compute node
+receives only approved artifacts and checks hashes again before starting.
+Previews never load weights. Only rated matches contribute to standings.

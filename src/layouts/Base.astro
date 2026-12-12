@@ -11,15 +11,15 @@ interface Props {
 const { title, description = SITE.description, active } = Astro.props;
 const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} — ${SITE.tagline}`;
 const nav = [
-  { id: "leaderboard", label: "Leaderboard", to: href("/leaderboard/") },
+  { id: "leaderboard", label: "Standings", to: href("/leaderboard/") },
   { id: "compare", label: "Compare", to: href("/compare/") },
   { id: "arena", label: "Arena", to: href("/arena/") },
   { id: "rules", label: "Rules", to: href("/rules/") },
-  { id: "submit", label: "Submit", to: href("/submit/") },
+
 ];
 ---
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -35,49 +35,50 @@ const nav = [
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={href("/og.png")} />
-    <meta name="theme-color" content="#061616" id="theme-color" />
-    <link rel="icon" type="image/svg+xml" href={href("/favicon.svg")} />
+    <meta name="theme-color" content="#10263e" id="theme-color" />
+    <link rel="icon" type="image/svg+xml" href={href("/favicon.svg?v=2")} />
     <script is:inline>
       (function () {
-        var t = "dark";
-        try { t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch (e) {}
+        var t = "light";
+        try { t = localStorage.getItem("theme") || "light"; } catch (e) {}
         document.documentElement.dataset.theme = t;
         var m = document.getElementById("theme-color");
-        if (m) m.setAttribute("content", t === "light" ? "#f3f7f6" : "#061616");
+        if (m) m.setAttribute("content", t === "light" ? "#76dce9" : "#10263e");
       })();
     </script>
   </head>
   <body class="flex min-h-dvh flex-col">
     <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-accent-ink">Skip to content</a>
-    <header class="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur-md supports-[backdrop-filter]:bg-bg/70">
-      <div class="container-x flex h-14 items-center gap-3">
+    <header class="masthead sticky top-0 z-40">
+      <div class="container-x flex h-[72px] items-center gap-2 sm:gap-5">
         <a href={href("/")} class="flex shrink-0 items-center gap-2.5 rounded-md" aria-label={`${SITE.name} home`}>
-          <Logo size={26} />
-          <span class="h-display text-[1.35rem] tracking-wide">{SITE.name}</span>
+          <Logo />
+          <span class="wordmark">{SITE.name}</span>
         </a>
-        <nav class="ml-4 hidden items-center gap-1 md:flex" aria-label="Main">
+        <nav class="hidden items-center gap-2 lg:flex" aria-label="Main">
           {nav.map((n) => (
             <a
               href={n.to}
               aria-current={active === n.id ? "page" : undefined}
-              class="rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg aria-[current=page]:text-fg aria-[current=page]:bg-surface-2"
+              class="nav-link"
             >{n.label}</a>
           ))}
         </nav>
         <div class="ml-auto flex items-center gap-1.5">
-          <a href={SITE.repo} class="hidden h-9 items-center gap-2 rounded-lg px-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg sm:inline-flex" rel="noopener">
+          <a href={SITE.repo} aria-label="Football source on GitHub" class="nav-link hidden sm:inline-flex" rel="noopener">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.1 0 4.7-2.8 5.7-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
-            <span>Env source</span>
+
           </a>
-          <button id="theme-toggle" type="button" class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg" aria-label="Toggle light and dark theme">
+          <button id="theme-toggle" type="button" class="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-white/30" aria-label="Toggle light and dark theme">
             <svg class="hidden dark:block" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
             <svg class="block dark:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
           </button>
-          <details class="relative md:hidden" id="mobile-nav">
-            <summary class="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="Menu">
+          <a href={href("/submit/")} class="btn nav-submit" aria-current={active === "submit" ? "page" : undefined}>Submit<span class="hidden sm:inline">&nbsp;a policy</span><span aria-hidden="true">↗</span></a>
+          <details class="relative lg:hidden" id="mobile-nav">
+            <summary class="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg hover:bg-white/30 [&::-webkit-details-marker]:hidden" aria-label="Menu">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </summary>
-            <nav class="card absolute right-0 top-11 z-50 flex w-56 flex-col p-1.5" aria-label="Mobile">
+            <nav class="card text-fg absolute right-0 top-11 z-50 flex w-56 flex-col p-1.5" aria-label="Mobile">
               {nav.map((n) => (
                 <a href={n.to} aria-current={active === n.id ? "page" : undefined} class="rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg aria-[current=page]:text-fg aria-[current=page]:bg-surface-2">{n.label}</a>
               ))}
@@ -92,7 +93,7 @@ const nav = [
       <slot />
     </main>
 
-    <footer class="mt-24 border-t border-line">
+    <footer class="mt-16 border-t border-line">
       <div class="container-x flex flex-col gap-8 py-10 sm:flex-row sm:items-start sm:justify-between">
         <div class="max-w-sm">
           <a href={href("/")} class="flex items-center gap-2.5">
@@ -100,7 +101,7 @@ const nav = [
             <span class="h-display text-lg">{SITE.name}</span>
           </a>
           <p class="mt-3 text-sm leading-relaxed text-muted">
-            An open ladder for multi-agent soccer. The PufferFootball env is PufferLib Ocean's <code class="font-mono text-[0.8em]">soccer</code>, ported to the browser for the arena and replays.
+            An open competition for multi-agent soccer. Train a team, compare policies and watch matches across three tracks.
           </p>
         </div>
         <div class="grid grid-cols-2 gap-x-12 gap-y-2 text-sm">
@@ -126,7 +127,7 @@ const nav = [
         document.documentElement.dataset.theme = next;
         try { localStorage.setItem("theme", next); } catch (e) {}
         var tc = document.getElementById("theme-color");
-        if (tc) tc.setAttribute("content", next === "light" ? "#f3f7f6" : "#061616");
+        if (tc) tc.setAttribute("content", next === "light" ? "#76dce9" : "#10263e");
         window.dispatchEvent(new CustomEvent("themechange", { detail: next }));
       });
       document.addEventListener("keydown", function (e) {

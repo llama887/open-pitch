@@ -1,5 +1,6 @@
+import Tracks from "../Tracks";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { COMPETITION_TRACKS, COMPETITION_TRACK_LIST, type CompetitionTrackId } from "../../lib/site";
+import { COMPETITION_TRACKS, type CompetitionTrackId } from "../../lib/site";
 
 type TabId = "run" | "diff" | "queue";
 type RunMode = "pair" | "vs-field" | "round-robin";
@@ -13,6 +14,8 @@ interface PolicyItem {
   policyFormat: string;
   controlArm: string | null;
   validationStatus: string;
+  hasFile: boolean;
+  canRun: boolean;
   createdAt: string;
 }
 
@@ -25,6 +28,7 @@ interface ComparisonItem {
   policyAName: string;
   policyBName: string;
   runner: string;
+  rated: boolean;
   status: "queued" | "running" | "completed" | "failed";
   modalCallId: string | null;
   episodes: number;
@@ -76,15 +80,17 @@ interface H2HResponse {
 }
 
 const EPISODE_PRESETS: Record<CompetitionTrackId, number[]> = {
-  "puffer-grf": [16, 32, 64],
+  "puffer-grf": [8, 16, 32],
   "puffer-ocean": [12, 24, 48],
-  quadruped: [64, 128, 256],
+  quadruped: [8, 16, 32],
 };
 
 function runnerDisplayLabel(runner: string, modalMode?: string): string {
+  if (modalMode === "simulated") return "Simulated preview";
   if (runner === "local-ocean") return "Ocean engine";
   if (runner === "imported") return "Imported eval";
-  if (modalMode === "live") return "Modal cloud";
+  if (runner === "isaac-lab") return "Isaac Lab";
+  if (runner === "modal-grf") return "GRF · Modal";
   return "Preview runner";
 }
 
@@ -116,7 +122,7 @@ export default function CompareApp() {
   const [policyA, setPolicyA] = useState("");
   const [policyB, setPolicyB] = useState("");
   const [selectedMulti, setSelectedMulti] = useState<string[]>([]);
-  const [episodes, setEpisodes] = useState(32);
+  const [episodes, setEpisodes] = useState(8);
   const [seed, setSeed] = useState(2026);
   const [swapSides, setSwapSides] = useState(true);
   const [selectedConditions, setSelectedConditions] = useState<string[]>(["adr:difficulty:0.5", "adr:difficulty:1.0"]);
@@ -127,6 +133,7 @@ export default function CompareApp() {
   const [h2h, setH2h] = useState<H2HResponse | null>(null);
   const [loadingH2h, setLoadingH2h] = useState(false);
 
+  const [operatorKey,setOperatorKey] = useState("");
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [ready, setReady] = useState(false);
@@ -169,6 +176,11 @@ export default function CompareApp() {
         }
       }
 
+      if (new URLSearchParams(location.search).get("tab") !== "diff" && pols.some(p=>p.canRun)) {
+        bestA = pols.find(p=>p.canRun)!.id;
+        const requested = new URLSearchParams(location.search).get("a") || bestA;
+        bestB = pols.find(p=>p.id !== requested && (p.id === "grf-bot-hard" || p.canRun))?.id || bestB;
+      }
       setPolicyA((prev) => (pols.some((p) => p.id === prev) ? prev : bestA));
       setPolicyB((prev) => {
         if (pols.some((p) => p.id === prev)) return prev;
@@ -185,14 +197,15 @@ export default function CompareApp() {
     const params = new URLSearchParams(window.location.search);
     const qTrack = params.get("track") as CompetitionTrackId | null;
     const qA = params.get("a");
+    if (params.get("series")) setRecentJobIds([params.get("series")!]);
     const qB = params.get("b");
     const qTab = params.get("tab") as TabId | null;
 
-    const initialTrack = qTrack && qTrack in COMPETITION_TRACKS ? qTrack : "puffer-grf";
+    const initialTrack = qTrack && Object.hasOwn(COMPETITION_TRACKS,qTrack) ? qTrack : "puffer-grf";
     const meta = COMPETITION_TRACKS[initialTrack];
     setTrack(initialTrack);
     setEpisodes(meta.defaultEpisodes);
-    setSelectedConditions(meta.conditions.slice(0, 2).map((c) => c.id));
+    setSelectedConditions(meta.id === "quadruped" ? ["field"] : meta.id === "puffer-grf" ? ["adr:difficulty:0.5"] : ["11v11"]);
     if (qA) setPolicyA(qA);
     if (qB) setPolicyB(qB);
     if (qTab && ["run", "diff", "queue"].includes(qTab)) setTab(qTab);
@@ -231,7 +244,7 @@ export default function CompareApp() {
     const timer = setInterval(() => {
       loadData(track);
       if (tab === "diff") loadH2h();
-    }, 1200);
+    }, 4000);
     return () => clearInterval(timer);
   }, [comparisons, track, tab, loadData, loadH2h]);
 
@@ -263,9 +276,16 @@ export default function CompareApp() {
 
   const handleTrackSwitch = (next: CompetitionTrackId) => {
     const meta = COMPETITION_TRACKS[next];
+    history.replaceState(null,"", "?track="+next+"&tab="+tab);
     setTrack(next);
+    setRecentJobIds([]);
+    setPolicies([]);
+    setComparisons([]);
+    setH2h(null);
+    setSwapSides(true);
+    setPolicyA(""); setPolicyB("");
     setEpisodes(meta.defaultEpisodes);
-    setSelectedConditions(meta.conditions.slice(0, 2).map((c) => c.id));
+    setSelectedConditions(meta.id === "quadruped" ? ["field"] : meta.id === "puffer-grf" ? ["adr:difficulty:0.5"] : ["11v11"]);
     setBanner(null);
   };
 
@@ -287,9 +307,11 @@ export default function CompareApp() {
       const payload: any = {
         track,
         mode: runMode,
+        execution: native ? "native" : "preview",
+        rated: false,
         episodes,
         seed,
-        swapSides,
+        swapSides: native && opponent?.policyFormat === "builtin-bot" ? false : swapSides,
         conditions: selectedConditions,
       };
       if (runMode === "pair") {
@@ -312,7 +334,8 @@ export default function CompareApp() {
       } else {
         const doneCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "completed").length;
         const failCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "failed").length;
-        const runCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "running").length;
+        const runCount = (data.comparisons || []).filter((c: ComparisonItem) => c.status === "running" || c.status === "queued").length;
+        if (data.count === 1) history.replaceState(null,"", `?track=${track}&a=${policyA}&b=${policyB}&series=${data.comparisons[0].id}`);
         setRecentJobIds((data.comparisons || []).map((c: ComparisonItem) => c.id));
         setBanner({
           kind: failCount > 0 && doneCount === 0 && runCount === 0 ? "err" : "ok",
@@ -339,13 +362,14 @@ export default function CompareApp() {
     try {
       const fd = new FormData();
       fd.append("file", importFile);
-      const res = await fetch("/api/comparisons/import", { method: "POST", body: fd });
+      const res = await fetch("/api/comparisons/import", { method: "POST", body: fd, headers:{"x-admin-key":operatorKey} });
       const data = await res.json();
       if (!res.ok) {
         setBanner({ kind: "err", text: data.error || "Import failed" });
       } else {
         setBanner({ kind: "ok", text: data.summary });
         setImportFile(null);
+        setOperatorKey("");
         if (data.track && data.track !== track) setTrack(data.track);
         else await loadData(track);
       }
@@ -358,50 +382,30 @@ export default function CompareApp() {
 
   const fmtPolLabel = (p: PolicyItem) => {
     const elo = eloMap[p.id] != null ? ` · ${eloMap[p.id]}` : "";
-    const tag = p.kind === "submission" ? " (submitted)" : "";
-    return `${p.name}${elo}${tag}`;
+    const tag = p.hasFile && p.validationStatus==="valid" ? " · validated" : p.policyFormat==="builtin-bot" ? " · bot" : "";
+    return p.name + elo + tag;
   };
 
-  const evalChipGood = track === "puffer-ocean" || (modalStatus?.mode === "live" && modalStatus?.reachable);
-  const evalChipText =
-    track === "puffer-ocean"
-      ? "Deterministic Ocean engine"
-      : modalStatus?.mode === "live" && modalStatus?.reachable
-        ? "Cloud eval ready"
-        : "Preview runner (local)";
-
-  const runTitle = runMode === "pair" ? "1v1 series" : runMode === "vs-field" ? "1 vs field" : "Round-robin";
+  const opponent = policies.find(p=>p.id===policyB);
+  const native = runMode==="pair" && track!=="puffer-ocean" && policies.some(p=>p.id===policyA && p.canRun) &&
+    (opponent?.policyFormat==="builtin-bot" || (opponent?.hasFile && opponent.validationStatus==="valid"));
+  const local = track==="puffer-ocean" && policies.length > 0 && policies.filter(p=>runMode==="pair" ? [policyA,policyB].includes(p.id) : runMode==="vs-field" || selectedMulti.includes(p.id)).every(p=>p.policyFormat==="ocean-house" || p.policyFormat==="ocean-js" && p.hasFile);
+  const evalChipGood = native || local;
+  const evalChipText = native && modalStatus?.reachable===false ? "Worker offline" : local ? "Ocean engine" : native ? (track==="quadruped" ? "Isaac Lab queue" : "GRF on Modal") : "Simulated preview";
+  const runTitle = runMode === "pair" ? "Head-to-head" : runMode === "vs-field" ? "One vs. field" : "Round-robin";
   const hasReplays = Boolean(h2h?.recentMatches?.some((m) => m.replayUrl));
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {/* Track switcher (single .seg on page) + evaluator badge */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="seg max-w-full overflow-x-auto" role="group" aria-label="Track">
-          {COMPETITION_TRACK_LIST.map((id) => (
-            <button key={id} type="button" aria-pressed={track === id} onClick={() => handleTrackSwitch(id)}>
-              {COMPETITION_TRACKS[id].label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={`chip ${evalChipGood ? "!text-good" : "!text-warn"}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${evalChipGood ? "bg-good" : "bg-warn"}`} />
-            {evalChipText}
-          </span>
-          <a href={`/submit/?track=${track}`} className="btn btn-primary h-8 px-3 text-xs">
-            Submit a policy
-          </a>
-        </div>
-      </div>
+      <Tracks track={track} onChange={handleTrackSwitch}/>
 
       {/* Underline tab bar */}
-      <div className="flex gap-6 overflow-x-auto border-b border-line" role="tablist" aria-label="Comparison view">
+      <div className="flex gap-4 sm:gap-6 overflow-x-auto border-b border-line" role="tablist" aria-label="Comparison view">
         {(
           [
-            ["run", "Run"],
+            ["run", "New series"],
             ["diff", "Head-to-head"],
-            ["queue", `Queue & import (${comparisons.length})`],
+            ["queue", "Queue & import"],
           ] as [TabId, string][]
         ).map(([id, label]) => (
           <button
@@ -410,7 +414,7 @@ export default function CompareApp() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`whitespace-nowrap border-b-2 pb-2.5 text-sm font-semibold transition-colors ${
+            className={`whitespace-nowrap border-b-[3px] pb-2.5 text-xs sm:text-sm font-semibold transition-colors ${
               tab === id ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
             }`}
           >
@@ -431,6 +435,66 @@ export default function CompareApp() {
         </div>
       )}
 
+      {tab === "run" && <>
+                {/* Live output for recently launched jobs */}
+                {recentJobIds.length > 0 && (() => {
+                  const activeJobs = comparisons.filter((c) => recentJobIds.includes(c.id));
+                  if (!activeJobs.length) return null;
+                  return (
+                    <div className="flex flex-col gap-3">
+                      <p className="eyebrow">Series details</p>
+                      {activeJobs.map((job) => (
+                        <div key={job.id} className="rounded-xl border border-line bg-surface p-5 text-sm [overflow-wrap:anywhere]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-fg">
+                              {job.policyAName} <span className="text-subtle">vs</span> {job.policyBName}
+                            </span>
+                            <span
+                              className={`chip !h-5 !text-[0.65rem] ${
+                                job.status === "completed"
+                                  ? "!text-good"
+                                  : job.status === "failed"
+                                    ? "!text-bad"
+                                    : "!text-warn animate-pulse"
+                              }`}
+                            >
+                              {job.status === "running" ? "running…" : job.status}
+                            </span>
+                          </div>
+                          {job.status === "completed" && job.scoreA != null && (
+                            <div className="mt-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                                <span className="font-semibold text-red">
+                                  {job.policyAName}: {job.winsA}W
+                                </span>
+                                <span className="text-subtle">
+                                  {job.draws}D · A score share {(job.scoreA * 100).toFixed(1)}%
+                                </span>
+                                <span className="font-semibold text-cyan">
+                                  {job.policyBName}: {job.winsB}W
+                                </span>
+                              </div>
+                              <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-surface-3">
+                                <div className="bg-red" style={{ width: `${Math.round(job.scoreA * 100)}%` }} />
+                                <div className="flex-1 bg-cyan" />
+                              </div>
+                            </div>
+                          )}
+                          <p className="my-2 font-bold">{job.modalCallId?.startsWith("sim-") ? "Simulated preview" : runnerDisplayLabel(job.runner)} · {job.rated?"Rated":"Unrated"} · {job.episodes} episodes · {job.id}</p>
+                          {job.details?.sha256 && <p className="font-mono">SHA-256 {Object.entries(job.details.sha256).map(([key,val])=>key.toUpperCase()+" "+String(val).slice(0,12)).join(" · ")}</p>}
+                          {job.error && <p className="text-bad">{job.error}</p>}
+                          {job.logs && (
+                            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface p-2 font-mono text-[0.68rem] text-muted">
+                              {job.logs}
+                            </pre>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+      </>}
       {/* TAB 1: RUN */}
       {tab === "run" && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
@@ -440,9 +504,7 @@ export default function CompareApp() {
                 <p className="eyebrow">{trackMeta.fullName}</p>
                 <h2 className="h-display mt-1 text-3xl">{runTitle}</h2>
               </div>
-              <span className="font-mono text-xs text-subtle">
-                {runnerDisplayLabel(track === "puffer-ocean" ? "local-ocean" : "modal", modalStatus?.mode)}
-              </span>
+              <span className={"chip "+(evalChipGood?"!text-good":"!text-warn")}>{evalChipText}</span>
             </div>
 
             {/* Compact mode buttons inside card body */}
@@ -596,7 +658,7 @@ export default function CompareApp() {
                       </button>
                     ))}
                   </div>
-                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  {(!native || (track!=="quadruped" && opponent?.policyFormat!=="builtin-bot")) && <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={swapSides}
@@ -604,20 +666,21 @@ export default function CompareApp() {
                       className="h-4 w-4 accent-[var(--accent)]"
                     />
                     <span className="font-medium text-fg">Swap sides</span>
-                  </label>
+                  </label>}
                 </div>
                 <p className="mt-1.5 text-xs text-subtle">
-                  {swapSides ? "Policy A starts red; sides swap every other episode so neither side has an edge." : "Policy A plays red on every episode."}
+                  {native && opponent?.policyFormat==="builtin-bot" ? "Policy A attacks. The built-in bot defends." : native && track==="quadruped" ? "Each start is played twice with sides reversed. An operator starts the GPU job." : swapSides ? "Each team plays both sides." : "Policy A starts on red."}
+                  {" "}This series is unrated.
                 </p>
 
                 {/* Primary CTA right above advanced options */}
                 <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                  <button type="submit" disabled={launching} className="btn btn-primary h-11 px-6 disabled:opacity-60">
+                  <button type="submit" disabled={launching || (runMode==="pair" && policyA===policyB)} className="btn btn-primary h-11 px-6 disabled:opacity-60">
                     {launching
                       ? "Starting…"
                       : !evalChipGood
                         ? "Run preview"
-                        : runMode === "pair"
+                        : native && track==="quadruped" ? "Queue Isaac Lab match" : runMode === "pair"
                           ? "Run head-to-head"
                           : "Run new series"}
                   </button>
@@ -629,7 +692,7 @@ export default function CompareApp() {
                 </div>
                 {!evalChipGood && (
                   <p className="mt-2 text-xs text-subtle">
-                    Preview runs are unrated and do not change official Elo. Official standings come from Modal runs or{" "}
+                    This preview generates scores without loading weights. For real runs, upload approved checkpoints or visit{" "}
                     <button type="button" onClick={() => setTab("queue")} className="underline hover:text-fg">
                       Queue &amp; import
                     </button>
@@ -694,60 +757,6 @@ export default function CompareApp() {
                   </div>
                 </details>
 
-                {/* Live output for recently launched jobs */}
-                {recentJobIds.length > 0 && (() => {
-                  const activeJobs = comparisons.filter((c) => recentJobIds.includes(c.id));
-                  if (!activeJobs.length) return null;
-                  return (
-                    <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4">
-                      <p className="eyebrow">This series</p>
-                      {activeJobs.map((job) => (
-                        <div key={job.id} className="rounded-xl border border-line bg-bg-sunk p-3.5 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-fg">
-                              {job.policyAName} <span className="text-subtle">vs</span> {job.policyBName}
-                            </span>
-                            <span
-                              className={`chip !h-5 !text-[0.65rem] ${
-                                job.status === "completed"
-                                  ? "!text-good"
-                                  : job.status === "failed"
-                                    ? "!text-bad"
-                                    : "!text-warn animate-pulse"
-                              }`}
-                            >
-                              {job.status === "running" ? "running…" : job.status}
-                            </span>
-                          </div>
-                          {job.status === "completed" && job.scoreA != null && (
-                            <div className="mt-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
-                                <span className="font-semibold text-red">
-                                  {job.policyAName}: {job.winsA}W
-                                </span>
-                                <span className="text-subtle">
-                                  {job.draws}D · A score share {(job.scoreA * 100).toFixed(1)}%
-                                </span>
-                                <span className="font-semibold text-cyan">
-                                  {job.policyBName}: {job.winsB}W
-                                </span>
-                              </div>
-                              <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-surface-3">
-                                <div className="bg-red" style={{ width: `${Math.round(job.scoreA * 100)}%` }} />
-                                <div className="flex-1 bg-cyan" />
-                              </div>
-                            </div>
-                          )}
-                          {job.logs && (
-                            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface p-2 font-mono text-[0.68rem] text-muted">
-                              {job.logs}
-                            </pre>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
               </>
             )}
           </form>
@@ -767,9 +776,9 @@ export default function CompareApp() {
             ) : (
               <ul className="mt-4 flex max-h-[29rem] flex-col gap-2.5 overflow-y-auto pr-0.5">
                 {comparisons.slice(0, 12).map((c) => {
-                  const isPreview = !c.rated || Boolean(c.modalCallId?.startsWith("sim-"));
+                  const isPreview = Boolean(c.modalCallId?.startsWith("sim-") || c.details?.simulated);
                   return (
-                    <li key={c.id} className="min-w-0 rounded-xl border border-line bg-bg-sunk p-3 text-xs">
+                    <li key={c.id} className="min-w-0 border-t border-line py-3 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 leading-snug">
                           <div className="break-words font-semibold text-fg">{c.policyAName}</div>
@@ -789,7 +798,7 @@ export default function CompareApp() {
                                   : "!text-good"
                           }`}
                         >
-                          {c.status === "completed" ? (isPreview ? "Preview · unrated" : "Rated") : c.status}
+                          {c.status === "completed" ? (isPreview ? "Preview" : c.rated ? "Rated" : "Unrated") : c.status}
                         </span>
                       </div>
                       <div className="mt-2 font-mono text-[0.72rem] text-muted">
@@ -797,9 +806,9 @@ export default function CompareApp() {
                           ? `${c.episodes} eps · ${c.winsA}W–${c.draws}D–${c.winsB}L · score ${((c.scoreA ?? 0) * 100).toFixed(1)}%`
                           : c.error
                             ? c.error.slice(0, 80)
-                            : `${c.episodes} eps · ${runnerDisplayLabel(c.runner, modalStatus?.mode)}`}
+                            : `${c.episodes} eps · ${runnerDisplayLabel(c.runner, c.modalCallId?.startsWith("sim-") ? "simulated" : undefined)}`}
                       </div>
-                      <div className="mt-1.5 border-t border-line/60 pt-1.5">
+                      <div className="mt-2 flex flex-wrap gap-3 text-xs text-cyan">
                         <button
                           type="button"
                           onClick={() => {
@@ -811,6 +820,7 @@ export default function CompareApp() {
                         >
                           View head-to-head →
                         </button>
+                        <a href={`?track=${track}&a=${c.policyAId}&b=${c.policyBId}&series=${c.id}`}>{isPreview ? "Preview" : runnerDisplayLabel(c.runner)} · Details ↗</a>
                       </div>
                     </li>
                   );
@@ -869,12 +879,12 @@ export default function CompareApp() {
               type="button"
               onClick={() => {
                 setRunMode("pair");
-                runComparison();
+                setTab("run");
               }}
               disabled={launching || !policyA || !policyB || policyA === policyB}
               className="btn btn-primary h-10 text-xs disabled:opacity-50"
             >
-              {launching ? "Running…" : "Run new series"}
+              Set up a series
             </button>
           </div>
 
@@ -1050,6 +1060,7 @@ export default function CompareApp() {
                 onChange={(e) => setImportFile(e.target.files?.[0] || null)}
                 className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
               />
+              <input type="password" autoComplete="off" aria-label="Operator key for rated imports" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="rounded-lg border border-line px-3 text-sm" placeholder="Operator key for rated imports" />
               <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
                 {importing ? "Importing…" : "Import into leaderboard"}
               </button>
@@ -1092,7 +1103,7 @@ export default function CompareApp() {
                         {c.error && <div className="mt-1 font-mono text-[0.7rem] text-bad">{c.error}</div>}
                         {c.logs && !c.error && <div className="mt-1 font-mono text-[0.7rem] text-subtle">{c.logs.split("\n").slice(-1)[0]}</div>}
                       </td>
-                      <td className="align-middle font-mono">{runnerDisplayLabel(c.runner, modalStatus?.mode)}</td>
+                      <td className="align-middle font-mono">{runnerDisplayLabel(c.runner, c.modalCallId?.startsWith("sim-") ? "simulated" : undefined)}</td>
                       <td className="align-middle">
                         <span
                           className={`chip !h-5 !text-[0.65rem] ${

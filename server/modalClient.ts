@@ -19,7 +19,7 @@ export function getModalConfig(): ModalConfig {
 
 export function isModalConfigured(): boolean {
   const cfg = getModalConfig();
-  return Boolean(cfg.dispatchUrl);
+  return Boolean(cfg.dispatchUrl && cfg.secret && cfg.validateUrl);
 }
 
 export async function checkModalHealth(): Promise<{
@@ -35,7 +35,7 @@ export async function checkModalHealth(): Promise<{
   try {
     const res = await fetch(cfg.healthUrl, {
       headers: cfg.secret ? { "x-open-pitch-secret": cfg.secret } : {},
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(18000),
     });
     if (!res.ok) {
       return { configured: true, reachable: false, error: `HTTP ${res.status}` };
@@ -88,6 +88,7 @@ export async function validateCheckpointOnModal(payload: {
   track: string;
   policy_format: string;
   download_url: string;
+  sha256: string;
   control_arm?: string | null;
 }): Promise<{ ok: boolean; report?: any; error?: string }> {
   const cfg = getModalConfig();
@@ -102,7 +103,7 @@ export async function validateCheckpointOnModal(payload: {
         ...(cfg.secret ? { "x-open-pitch-secret": cfg.secret } : {}),
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(100000),
     });
     const data = await res.json();
     if (!res.ok) {

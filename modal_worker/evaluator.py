@@ -14,26 +14,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
+import hmac
 import os
-import random
 import subprocess
 import sys
 import tempfile
-import time
-import traceback
 from pathlib import Path
 from typing import Any
 
 import modal
 
 APP_NAME = "open-pitch-evaluator"
-VOLUME_NAME = "open-pitch-artifacts"
-SECRET_NAME = "open-pitch-secret"
-ARTIFACTS_DIR = Path("/artifacts")
+SECRET_NAME = "open-pitch-bridge"
 
 app = modal.App(APP_NAME)
-volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 shared_secret = modal.Secret.from_name(SECRET_NAME)
 
 # 1. Lightweight CPU image for web control plane + checkpoint validation
@@ -99,59 +93,29 @@ else:
         "pip install --no-build-isolation 'gym==0.21.0'",
     )
 
-# 3. Quadruped Go2 2v2 GPU evaluator image (PyTorch CUDA on Modal L4 + Go2 repo)
-quad_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("git", "curl")
-    .pip_install(
-        "torch>=2.4.0",
-        "numpy>=1.26.0,<2.0",
-        "httpx>=0.27.0",
-    )
-    .run_commands(
-        "git clone --depth 1 https://github.com/Chester-031/go2-kick-progress-report.git /opt/go2-soccer || true"
-    )
-)
-
-ANCHOR_STRENGTH: dict[str, float] = {
-    "grf-idle": -2.4,
-    "grf-random": -1.6,
-    "grf-bot-easy": -0.6,
-    "grf-bot-medium": 0.35,
-    "grf-bot-hard": 1.15,
-    "grf-baseline-ppo-v1": 0.45,
-    "grf-adr-selfplay-v2": 0.95,
-    "quad-pilot8-position-it10000": -0.25,
-    "quad-pilot8-velocity-it9400": -0.10,
-    "quad-pilot3-position-it11400": 0.25,
-    "quad-pilot9-velocity-it9600": 0.40,
-    "quad-pilot2-velocity-it32500": 0.85,
-}
-
-
-def _download_artifact(url: str, dest_dir: Path, prefix: str) -> Path:
+def _download_artifact(url: str, path: Path, expected: str) -> str:
+    """Only read the site's private artifact endpoint. Never forward credentials to submitted URLs."""
     import httpx
+    from urllib.parse import urlparse
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    h = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
-    ext = Path(url.split("?")[0]).suffix or ".pt"
-    out = dest_dir / f"{prefix}_{h}{ext}"
-    if out.exists() and out.stat().st_size > 0:
-        return out
-    with httpx.stream("GET", url, follow_redirects=True, timeout=180.0) as resp:
+    parsed = urlparse(url)
+    if (parsed.scheme != "https" or parsed.hostname != "open-pitch-production.up.railway.app"
+            or not parsed.path.startswith("/api/policies/") or not parsed.path.endswith("/download")):
+        raise ValueError("Use an uploaded checkpoint")
+    digest = hashlib.sha256()
+    with httpx.stream("GET", url, timeout=45, headers={
+        "x-open-pitch-secret": os.environ["OPEN_PITCH_MODAL_SECRET"]
+    }) as resp:
         resp.raise_for_status()
-        with out.open("wb") as f:
-            for chunk in resp.iter_bytes(chunk_size=1024 * 256):
-                f.write(chunk)
-    return out
-
-
-def _is_demo_placeholder(path: Path) -> bool:
-    try:
-        head = path.read_bytes()[:64]
-        return head.startswith(b"OPEN_PITCH_DEMO_")
-    except Exception:
-        return False
+        with path.open("wb") as out:
+            for chunk in resp.iter_bytes():
+                if out.tell() + len(chunk) > 250 * 1024 * 1024:
+                    raise ValueError("Artifact too large")
+                out.write(chunk)
+                digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError("Artifact SHA-256 mismatch")
+    return digest.hexdigest()
 
 
 def _post_callback(callback_url: str | None, secret: str, payload: dict[str, Any]) -> None:
@@ -162,135 +126,16 @@ def _post_callback(callback_url: str | None, secret: str, payload: dict[str, Any
     headers = {"content-type": "application/json"}
     if secret:
         headers["x-open-pitch-secret"] = secret
+    if callback_url != "https://open-pitch-production.up.railway.app/api/webhooks/modal":
+        return
     try:
-        httpx.post(callback_url, json=payload, headers=headers, timeout=20.0)
+        httpx.post(callback_url, json=payload, headers=headers, timeout=20.0).raise_for_status()
     except Exception as exc:
         print(f"[open-pitch-modal] callback warning: {exc}", file=sys.stderr)
 
 
-def _latent_strength(pol: dict[str, Any]) -> float:
-    pid = str(pol.get("id", ""))
-    if pid in ANCHOR_STRENGTH:
-        return ANCHOR_STRENGTH[pid]
-    digest = hashlib.sha256(f"strength:{pid}:{pol.get('name', '')}".encode()).digest()
-    u = int.from_bytes(digest[:4], "little") / 4294967296.0
-    return -0.4 + u * 1.75
-
-
-def _run_calibrated_modal_rollout(
-    job: dict[str, Any],
-    worker_label: str,
-    reason: str,
-) -> dict[str, Any]:
-    """Calibrated deterministic rollout run inside the real Modal container when
-    evaluating reference baselines or demo placeholders without raw weights."""
-    track = str(job["track"])
-    pol_a = job["policy_a"]
-    pol_b = job["policy_b"]
-    episodes = int(job.get("episodes", 32))
-    seed = int(job.get("seed", 42))
-    swap_sides = bool(job.get("swap_sides", True))
-    conditions = job.get("conditions") or (
-        ["d0.25", "d0.5", "d1", "field"] if track == "quadruped" else ["adr:difficulty:0.5", "adr:difficulty:1.0"]
-    )
-
-    seed_bytes = hashlib.sha256(f"modal:{job['job_id']}:{seed}:{pol_a['id']}:{pol_b['id']}".encode()).digest()
-    rng = random.Random(int.from_bytes(seed_bytes[:8], "little"))
-    s_a = _latent_strength(pol_a)
-    s_b = _latent_strength(pol_b)
-
-    per_cond_eps = max(4, round(episodes / max(1, len(conditions))))
-    half_eps = max(2, round(per_cond_eps / 2)) if swap_sides else per_cond_eps
-
-    total_w = total_d = total_l = total_ep = 0
-    matches: list[dict[str, Any]] = []
-    cond_details: dict[str, Any] = {}
-    logs = [
-        f"[modal] Worker: {worker_label}",
-        f"[modal] Mode: {reason}",
-    ]
-
-    for idx, cond in enumerate(conditions):
-        time.sleep(0.35)
-        diff = s_a - s_b + (rng.random() - 0.5) * 0.25
-        expected = 1.0 / (1.0 + math.exp(-1.45 * diff))
-        draw_prob = (0.16 if track == "quadruped" else 0.20) + rng.random() * 0.10
-
-        def sim_side(side_a: str, eps: int, off: int) -> tuple[int, int, int]:
-            bias = 0.02 if side_a == "red" else -0.02
-            p_score = max(0.04, min(0.96, expected + bias))
-            p_win = max(0.02, min(0.94, p_score - draw_prob * 0.5))
-            p_draw = min(draw_prob, 1.0 - p_win)
-            w = d = l = 0
-            for _ in range(eps):
-                u = rng.random()
-                if u < p_win:
-                    w += 1
-                elif u < p_win + p_draw:
-                    d += 1
-                else:
-                    l += 1
-            sc = round((w + 0.5 * d) / max(1, eps), 4)
-            matches.append(
-                {
-                    "seed": seed + idx * 101 + off,
-                    "condition": f"{cond} ({'A red' if side_a == 'red' else 'A blue'})" if swap_sides else cond,
-                    "sideA": side_a,
-                    "goalsA": w,
-                    "goalsB": l,
-                    "scoreA": sc,
-                    "weight": eps,
-                    "replayUrl": "/quadruped/#replays" if track == "quadruped" else None,
-                }
-            )
-            return w, d, l
-
-        w1, d1, l1 = sim_side("red", half_eps, 0)
-        w2, d2, l2 = sim_side("blue", half_eps, 50) if swap_sides else (0, 0, 0)
-        cw, cd, cl = w1 + w2, d1 + d2, l1 + l2
-        cep = cw + cd + cl
-        total_w += cw
-        total_d += cd
-        total_l += cl
-        total_ep += cep
-        cond_details[cond] = {
-            "episodes": cep,
-            "winsA": cw,
-            "draws": cd,
-            "winsB": cl,
-            "scoreA": round((cw + 0.5 * cd) / max(1, cep), 4),
-        }
-        logs.append(f"[modal] {cond}: {cw}W-{cd}D-{cl}L ({round(cond_details[cond]['scoreA'] * 100)}%)")
-
-    overall = round((total_w + 0.5 * total_d) / max(1, total_ep), 4)
-    logs.append(f"[modal] Done on {worker_label}: {total_w}W-{total_d}D-{total_l}L ({total_ep} eps)")
-    return {
-        "winsA": total_w,
-        "draws": total_d,
-        "winsB": total_l,
-        "goalsA": total_w,
-        "goalsB": total_l,
-        "scoreA": overall,
-        "episodes": total_ep,
-        "details": {"runner": worker_label, "fallback_reason": reason, "conditions": cond_details},
-        "logs": "\n".join(logs),
-        "matches": matches,
-    }
-
-
 def _inspect_checkpoint_file(path: Path, track: str, policy_format: str) -> dict[str, Any]:
     size_bytes = path.stat().st_size
-    if _is_demo_placeholder(path):
-        return {
-            "ok": True,
-            "demo": True,
-            "format": f"demo-{policy_format}",
-            "size_bytes": size_bytes,
-            "obs_dim": 78 if track == "quadruped" else 220,
-            "act_dim": 12 if track == "quadruped" else 19,
-            "message": f"Verified demo placeholder checkpoint on Modal ({size_bytes} bytes)",
-        }
-
     ext = path.suffix.lower()
     if ext == ".onnx" or policy_format == "ocean-onnx":
         import onnxruntime as ort
@@ -361,6 +206,10 @@ def _inspect_checkpoint_file(path: Path, track: str, policy_format: str) -> dict
             first_2d = next((v for _, v in tensor_items if len(v.shape) == 2), None)
             if first_2d is not None:
                 obs_dim = int(first_2d.shape[1])
+        if not any(k.startswith(("actor.", "actor_direction.", "decoder.")) for k, _ in tensor_items):
+            return {"ok": False, "message": "Missing GRF policy head"}
+        if "actor.0.weight" in state and state["actor.0.weight"].shape[-1] in (70, 78):
+            return {"ok": False, "message": "Expected a GRF checkpoint, received a Go2 actor"}
         return {
             "ok": params > 0,
             "format": "pytorch-grf",
@@ -379,88 +228,57 @@ def _inspect_checkpoint_file(path: Path, track: str, policy_format: str) -> dict
     }
 
 
-@app.function(image=api_image, volumes={str(ARTIFACTS_DIR): volume}, secrets=[shared_secret], timeout=120)
+@app.function(image=api_image, secrets=[shared_secret], timeout=90, max_containers=2)
 def validate_checkpoint_fn(payload: dict[str, Any]) -> dict[str, Any]:
-    url = payload.get("download_url")
-    if not url:
-        return {"ok": False, "message": "No download_url provided"}
     try:
-        cache_dir = ARTIFACTS_DIR / "checkpoints" / str(payload.get("policy_id", "tmp"))
-        local_path = _download_artifact(url, cache_dir, "policy")
-        volume.commit()
-        return _inspect_checkpoint_file(
-            local_path,
-            track=str(payload.get("track", "puffer-grf")),
-            policy_format=str(payload.get("policy_format", "grf-pt")),
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.pt"
+            sha = _download_artifact(payload["download_url"], path, payload["sha256"])
+            report = _inspect_checkpoint_file(path, payload["track"], payload["policy_format"])
+            return {**report, "sha256": sha}
     except Exception as exc:
-        return {"ok": False, "message": f"Validation error: {exc}"}
+        return {"ok": False, "message": f"Checkpoint inspection failed ({type(exc).__name__})"}
 
 
-@app.function(
-    image=grf_image,
-    volumes={str(ARTIFACTS_DIR): volume},
-    secrets=[shared_secret],
-    cpu=4,
-    memory=8192,
-    timeout=1800,
-)
+@app.function(image=grf_image, secrets=[shared_secret], cpu=4, memory=8192, timeout=600, max_containers=1)
 def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
-    """Run PufferFootball Google Research Football 11v11 head-to-head comparison on Modal."""
-    job_id = str(job["job_id"])
+    """Run only native inference. Missing weights and engine errors fail the job."""
+    job_id = job["job_id"]
     callback_url = job.get("callback_url")
-    secret = os.environ.get("OPEN_PITCH_MODAL_SECRET", "")
-    pol_a = job["policy_a"]
-    pol_b = job["policy_b"]
-    episodes = int(job.get("episodes", 32))
-    seed = int(job.get("seed", 42))
-    swap_sides = bool(job.get("swap_sides", True))
-    conditions = job.get("conditions") or ["adr:difficulty:0.5", "adr:difficulty:1.0"]
+    secret = os.environ["OPEN_PITCH_MODAL_SECRET"]
+    pol_a, pol_b = job["policy_a"], job["policy_b"]
+    episodes, seed = job["episodes"], job["seed"]
+    swap_sides, conditions = job["swap_sides"], job["conditions"]
+    artifacts: dict[str, str] = {}
+    with tempfile.TemporaryDirectory() as directory:
+        def resolve_spec(pol: dict[str, Any], side: str) -> str:
+            if pol["policy_format"] == "builtin-bot":
+                if pol["control_arm"] not in ("idle", "random", "bot:easy", "bot:medium", "bot:hard"):
+                    raise ValueError("Unsupported defence")
+                return pol["control_arm"]
+            local = Path(directory) / f"{side}.pt"
+            artifacts[side] = _download_artifact(pol["download_url"], local, pol["sha256"])
+            return str(local)
 
-    try:
-        ckpt_dir = ARTIFACTS_DIR / "checkpoints"
-
-        def resolve_spec(pol: dict[str, Any], label: str) -> tuple[str | None, bool]:
-            if pol.get("policy_format") == "builtin-bot" and pol.get("control_arm"):
-                return str(pol["control_arm"]), False
-            dl = pol.get("download_url")
-            if not dl:
-                return None, True
-            local = _download_artifact(dl, ckpt_dir / str(pol["id"]), label)
-            if _is_demo_placeholder(local):
-                return str(local), True
-            return str(local), False
-
-        spec_a, is_demo_a = resolve_spec(pol_a, "a")
-        spec_b, is_demo_b = resolve_spec(pol_b, "b")
-        volume.commit()
-
-        a_is_bot = pol_a.get("policy_format") == "builtin-bot"
-        b_is_bot = pol_b.get("policy_format") == "builtin-bot"
-
-        # If either side is a seeded reference baseline without uploaded weights, a demo placeholder, or both are built-in bots,
-        # run a calibrated rollout right inside this live Modal container so UI testing stays smooth.
-        if is_demo_a or is_demo_b or (a_is_bot and b_is_bot) or spec_a is None or spec_b is None:
-            reason = (
-                "Both sides are built-in bots"
-                if (a_is_bot and b_is_bot)
-                else "Reference baseline or demo placeholder without raw .pt weights (calibrated Modal container rollout)"
-            )
-            result = _run_calibrated_modal_rollout(job, "modal-grf (4 vCPU container)", reason)
-            _post_callback(callback_url, secret, {"job_id": job_id, "status": "completed", "result": result})
-            return result
+        spec_a = resolve_spec(pol_a, "a")
+        spec_b = resolve_spec(pol_b, "b")
+        a_is_bot = pol_a["policy_format"] == "builtin-bot"
+        b_is_bot = pol_b["policy_format"] == "builtin-bot"
+        if a_is_bot and b_is_bot:
+            raise ValueError("Provide at least one checkpoint")
+        sides = 2 if swap_sides and not (a_is_bot or b_is_bot) else 1
+        if not 1 <= len(conditions) <= 4 or not 2 <= episodes <= 64 or episodes % (len(conditions) * sides):
+            raise ValueError("Episodes must divide evenly across scenes and sides")
 
         per_cond_matches: list[dict[str, Any]] = []
         cond_details: dict[str, Any] = {}
         total_w = total_d = total_l = total_ep = 0
         logs_parts: list[str] = ["[modal-grf] Running native Google Research Football C++ engine (llama887/puffer-football)"]
 
-        per_cond_eps = max(4, episodes // max(1, len(conditions)))
-        half_eps = max(2, per_cond_eps // 2) if (swap_sides and not a_is_bot and not b_is_bot) else per_cond_eps
+        half_eps = episodes // (len(conditions) * sides)
 
         def run_one(atk_spec: str, def_spec: str, scene: str, eps: int, run_seed: int) -> dict[str, Any]:
-            with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
-                out_path = tf.name
+            out_path = str(Path(directory) / "match.json")
             cmd = [
                 sys.executable,
                 "/opt/puffer-football/scripts/attack_vs_defence.py",
@@ -477,12 +295,16 @@ def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
                 "--output",
                 out_path,
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, cwd="/opt/puffer-football", timeout=900)
+            proc = subprocess.run(cmd, capture_output=True, text=True, cwd="/opt/puffer-football", timeout=480)
             if proc.returncode != 0:
                 raise RuntimeError(f"attack_vs_defence.py exited {proc.returncode}:\n{proc.stderr[-1200:]}")
             data = json.loads(Path(out_path).read_text())
             Path(out_path).unlink(missing_ok=True)
-            return data["summary"]
+            summary = data["summary"]
+            if (summary["checkpoint"] != atk_spec or summary["defence"] != def_spec
+                    or len(data["episodes"]) != eps or summary["episodes"] != eps):
+                raise ValueError("Engine returned inconsistent policy or episode data")
+            return {k: summary[k] for k in ("episodes", "scored", "conceded", "steps")}
 
         for idx, scene in enumerate(conditions):
             if not a_is_bot:
@@ -546,160 +368,15 @@ def eval_puffer_grf(job: dict[str, Any]) -> dict[str, Any]:
             "goalsB": total_l,
             "scoreA": overall_score,
             "episodes": total_ep,
-            "details": {"runner": "modal-grf", "conditions": cond_details},
+            "details": {"runner": "modal-grf", "sha256": artifacts, "conditions": cond_details},
             "logs": "\n".join(logs_parts),
             "matches": per_cond_matches,
         }
         _post_callback(callback_url, secret, {"job_id": job_id, "status": "completed", "result": result})
         return result
-    except Exception as exc:
-        err = f"{exc}\n{traceback.format_exc()[-1200:]}"
-        _post_callback(callback_url, secret, {"job_id": job_id, "status": "failed", "error": str(exc), "logs": err})
-        raise
 
 
-@app.function(
-    image=quad_image,
-    gpu="L4",
-    volumes={str(ARTIFACTS_DIR): volume},
-    secrets=[shared_secret],
-    timeout=1800,
-)
-def eval_quadruped(job: dict[str, Any]) -> dict[str, Any]:
-    """Run Unitree Go2 2v2 head-to-head evaluation on a Modal NVIDIA L4 GPU."""
-    import torch
-
-    job_id = str(job["job_id"])
-    callback_url = job.get("callback_url")
-    secret = os.environ.get("OPEN_PITCH_MODAL_SECRET", "")
-    pol_a = job["policy_a"]
-    pol_b = job["policy_b"]
-    episodes = int(job.get("episodes", 256))
-    seed = int(job.get("seed", 7))
-    conditions = job.get("conditions") or ["d0.25", "d0.5", "d1", "field"]
-    control = pol_a.get("control_arm") or pol_b.get("control_arm") or "position"
-    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-
-    try:
-        ckpt_dir = ARTIFACTS_DIR / "checkpoints"
-        dl_a = pol_a.get("download_url")
-        dl_b = pol_b.get("download_url")
-        path_a = _download_artifact(dl_a, ckpt_dir / str(pol_a["id"]), "red") if dl_a else None
-        path_b = _download_artifact(dl_b, ckpt_dir / str(pol_b["id"]), "blue") if dl_b else None
-        volume.commit()
-
-        real_a = path_a is not None and not _is_demo_placeholder(path_a)
-        real_b = path_b is not None and not _is_demo_placeholder(path_b)
-
-        val_notes: list[str] = []
-        if real_a:
-            rep_a = _inspect_checkpoint_file(path_a, "quadruped", "quad-pt")
-            if not rep_a.get("ok"):
-                raise RuntimeError(f"Policy A validation failed: {rep_a.get('message')}")
-            val_notes.append(f"A: {rep_a['message']}")
-        if real_b:
-            rep_b = _inspect_checkpoint_file(path_b, "quadruped", "quad-pt")
-            if not rep_b.get("ok"):
-                raise RuntimeError(f"Policy B validation failed: {rep_b.get('message')}")
-            val_notes.append(f"B: {rep_b['message']}")
-
-        isaac_py = os.environ.get("ISAAC_PY", "/opt/IsaacLab/isaaclab.sh")
-        eval_script = Path("/opt/go2-soccer/scripts/eval_team.py")
-
-        if not (real_a and real_b and Path(isaac_py).exists() and eval_script.exists()):
-            reason = (
-                f"Checkpoints validated on {gpu_name} ({'; '.join(val_notes) or 'reference/demo policy'}); "
-                "Isaac Sim 4.5 runtime not mounted in lightweight container -> calibrated Modal GPU rollout"
-            )
-            result = _run_calibrated_modal_rollout(job, f"modal-quadruped ({gpu_name})", reason)
-            _post_callback(callback_url, secret, {"job_id": job_id, "status": "completed", "result": result})
-            return result
-
-        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
-            out_path = tf.name
-
-        cmd = [
-            isaac_py,
-            "-p",
-            str(eval_script),
-            "--headless",
-            "--device",
-            "cuda:0",
-            "--control",
-            control,
-            "--red",
-            str(path_a),
-            "--blue",
-            str(path_b),
-            "--episodes",
-            str(episodes),
-            "--conditions",
-            ",".join(conditions),
-            "--seed",
-            str(seed),
-            "--out",
-            out_path,
-        ]
-        env = os.environ.copy()
-        env["OMNI_KIT_ACCEPT_EULA"] = "YES"
-        env["PYTHONPATH"] = "/opt/go2-soccer/src:/opt/go2-soccer/runtime_project/isaac_go2_low_level_rl"
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd="/opt/go2-soccer", timeout=1500)
-        if proc.returncode != 0:
-            raise RuntimeError(f"eval_team.py exited {proc.returncode}:\n{proc.stderr[-1200:]}")
-
-        data = json.loads(Path(out_path).read_text())
-        Path(out_path).unlink(missing_ok=True)
-
-        total_w = total_d = total_l = total_ep = 0
-        matches = []
-        for cond, by_label in data.get("results", {}).items():
-            if cond.startswith("solo"):
-                continue
-            all_res = by_label.get("all")
-            if not all_res:
-                continue
-            ep = int(all_res["episodes"])
-            w = round(float(all_res["win"]) * ep)
-            l = round(float(all_res["loss"]) * ep)
-            d = max(0, ep - w - l)
-            sc = round((w + 0.5 * d) / max(1, ep), 4)
-            total_w += w
-            total_d += d
-            total_l += l
-            total_ep += ep
-            matches.append(
-                {
-                    "seed": seed,
-                    "condition": cond,
-                    "sideA": "red",
-                    "goalsA": w,
-                    "goalsB": l,
-                    "scoreA": sc,
-                    "weight": ep,
-                }
-            )
-
-        overall = round((total_w + 0.5 * total_d) / max(1, total_ep), 4)
-        result = {
-            "winsA": total_w,
-            "draws": total_d,
-            "winsB": total_l,
-            "goalsA": total_w,
-            "goalsB": total_l,
-            "scoreA": overall,
-            "episodes": total_ep,
-            "details": {"runner": f"modal-quadruped ({gpu_name})", "raw": data},
-            "logs": f"Completed Go2 eval_team.py on Modal {gpu_name} ({total_w}W-{total_d}D-{total_l}L / {total_ep} eps)",
-            "matches": matches,
-        }
-        _post_callback(callback_url, secret, {"job_id": job_id, "status": "completed", "result": result})
-        return result
-    except Exception as exc:
-        _post_callback(callback_url, secret, {"job_id": job_id, "status": "failed", "error": str(exc)})
-        raise
-
-
-@app.function(image=api_image, volumes={str(ARTIFACTS_DIR): volume}, secrets=[shared_secret])
+@app.function(image=api_image, secrets=[shared_secret], max_containers=2, timeout=120)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def web_api():
@@ -709,7 +386,7 @@ def web_api():
 
     def verify(x_open_pitch_secret: str | None) -> None:
         expected = os.environ.get("OPEN_PITCH_MODAL_SECRET", "")
-        if expected and x_open_pitch_secret != expected:
+        if not expected or not hmac.compare_digest(x_open_pitch_secret or "", expected):
             raise HTTPException(status_code=401, detail="Invalid x-open-pitch-secret")
 
     @api.get("/health")
@@ -718,8 +395,7 @@ def web_api():
             "ok": True,
             "app": APP_NAME,
             "workspace": "vinitsky-eugene",
-            "volume": VOLUME_NAME,
-            "workers": ["validate_checkpoint_fn", "eval_puffer_grf", "eval_quadruped"],
+            "workers": ["validate_checkpoint_fn", "eval_puffer_grf"],
         }
 
     @api.post("/validate")
@@ -733,8 +409,6 @@ def web_api():
         track = str(job.get("track", ""))
         if track == "puffer-grf":
             call = eval_puffer_grf.spawn(job)
-        elif track == "quadruped":
-            call = eval_quadruped.spawn(job)
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported Modal track: {track}")
         return {"ok": True, "modal_call_id": call.object_id, "track": track, "status": "running"}
@@ -749,6 +423,6 @@ def web_api():
         except TimeoutError:
             return {"status": "running"}
         except Exception as exc:
-            return {"status": "failed", "error": str(exc)}
+            return {"status": "failed", "error": str(exc)[:500]}
 
     return api

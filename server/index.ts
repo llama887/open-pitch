@@ -7,12 +7,16 @@ import { cors } from "hono/cors";
 import { DATA_DIR, db, getComparison, getComparisons, getPolicies, getPolicy, PROJECT_ROOT, seedInitialData, UPLOADS_DIR } from "./db";
 import { importEvalJson } from "./importers";
 import { checkModalHealth, dispatchToModal, getModalConfig, isModalConfigured, pollModalCallStatus, validateCheckpointOnModal } from "./modalClient";
-import { canRunLocallyOcean, runLocalOceanComparison, validateOceanJsPolicy } from "./oceanRunner";
+import { canRunLocallyOcean, runLocalOceanComparison } from "./oceanRunner";
 import { computeHeadToHead, computeLeaderboard } from "./ratings";
-import { startSimulatedModalJob, validateSimulatedCheckpoint } from "./simEvaluator";
+import { startSimulatedModalJob } from "./simEvaluator";
 import { TRACK_META, type ComparisonRow, type PolicyFormat, type PolicyRow, type TrackId } from "./types";
 
+import { restoreBenchmarks } from "./benchmarks";
+import { approvedPolicy, canRun, nativeError, oceanWorker, ownerProof, verifyNativeResult } from "./execution";
+
 seedInitialData();
+restoreBenchmarks();
 
 const app = new Hono();
 const DIST_DIR = resolve(PROJECT_ROOT, "dist");
@@ -56,19 +60,19 @@ function getPublicBaseUrl(req: Request): string {
 }
 
 function policyDownloadUrl(policy: PolicyRow, publicBase: string): string | null {
-  if (policy.external_url) return policy.external_url;
+  if (policy.external_url) return null;
   if (policy.file_path) return `${publicBase}/api/policies/${encodeURIComponent(policy.id)}/download`;
   return null;
 }
 
 function checkAdmin(req: Request): boolean {
   const adminKey = process.env.ADMIN_KEY;
-  if (!adminKey) return true; // open if no ADMIN_KEY configured
-  const provided = req.headers.get("x-admin-key") || new URL(req.url).searchParams.get("adminKey") || "";
+  if (!adminKey) return !process.env.RAILWAY_ENVIRONMENT;
+  const provided = req.headers.get("x-admin-key") || "";
   return provided === adminKey;
 }
 
-function serializePolicy(p: PolicyRow) {
+function serializePolicy(p: PolicyRow, req?: Request) {
   let authors: string[] = [];
   let validation: any = null;
   try {
@@ -96,6 +100,7 @@ function serializePolicy(p: PolicyRow) {
     fileSha256: p.file_sha256,
     externalUrl: p.external_url,
     hasFile: Boolean(p.file_path),
+    canRun: req ? canRun(p,req) : false,
     validationStatus: p.validation_status,
     validation,
     status: p.status,
@@ -168,6 +173,9 @@ function persistComparisonCompletion(
     }>;
   },
 ) {
+  if (comp.status !== "running") return;
+  if (["modal-grf","isaac-lab"].includes(comp.runner) && !comp.modal_call_id?.startsWith("sim-"))
+    verifyNativeResult(comp, result);
   const now = new Date().toISOString();
   db.exec("BEGIN");
   try {
@@ -264,13 +272,14 @@ async function launchComparisonJob(opts: {
   conditions: string[];
   batchId?: string | null;
   rated?: boolean;
+  native?: boolean;
 }): Promise<ComparisonRow> {
   const { req, track, policyA, policyB, episodes, seed, swapSides, conditions, batchId = null, rated = true } = opts;
   const id = `cmp-${randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
 
   const localOcean = canRunLocallyOcean(policyA, policyB);
-  const runner: ComparisonRow["runner"] = localOcean
+  const runner: ComparisonRow["runner"] = opts.native && track === "quadruped" ? "isaac-lab" : localOcean
     ? "local-ocean"
     : track === "puffer-grf"
       ? "modal-grf"
@@ -303,7 +312,10 @@ async function launchComparisonJob(opts: {
 
   if (localOcean) {
     try {
-      const res = runLocalOceanComparison({ policyA, policyB, episodes, seed, swapSides });
+      const res = oceanWorker<ReturnType<typeof runLocalOceanComparison>>(
+        { policyA, policyB, episodes, seed, swapSides },
+        [policyA, policyB].flatMap(p=>p.file_path ? [p.file_path] : []),
+      );
       persistComparisonCompletion(comp, {
         winsA: res.winsA,
         draws: res.draws,
@@ -336,8 +348,14 @@ async function launchComparisonJob(opts: {
     return getComparison(id)!;
   }
 
-  // Dispatch to real Modal cloud evaluator if configured, otherwise run unrated local preview simulator
-  if (!isModalConfigured()) {
+  if (runner === "isaac-lab") {
+    db.prepare("UPDATE comparisons SET status='queued',logs=? WHERE id=?").run(
+      "Waiting for an operator to start the Isaac Lab worker.", id);
+    return getComparison(id)!;
+  }
+
+  // Preview is an explicit choice. A native request never falls back to generated results.
+  if (!opts.native) {
     const simCallId = `sim-${randomUUID().slice(0, 10)}`;
     db.prepare("UPDATE comparisons SET status = 'running', rated = 0, modal_call_id = ?, logs = ? WHERE id = ?").run(
       simCallId,
@@ -378,6 +396,7 @@ async function launchComparisonJob(opts: {
       kind: policyA.kind,
       policy_format: policyA.policy_format,
       control_arm: policyA.control_arm,
+      sha256: policyA.file_sha256,
       download_url: policyDownloadUrl(policyA, publicBase),
     },
     policy_b: {
@@ -386,13 +405,14 @@ async function launchComparisonJob(opts: {
       kind: policyB.kind,
       policy_format: policyB.policy_format,
       control_arm: policyB.control_arm,
+      sha256: policyB.file_sha256,
       download_url: policyDownloadUrl(policyB, publicBase),
     },
   };
 
   const dispatched = await dispatchToModal(modalPayload);
   if (dispatched.ok) {
-    db.prepare("UPDATE comparisons SET status = 'running', modal_call_id = ?, logs = ? WHERE id = ?").run(
+    db.prepare("UPDATE comparisons SET modal_call_id = ?, logs = CASE WHEN status = 'running' THEN ? ELSE logs END WHERE id = ?").run(
       dispatched.modalCallId ?? null,
       `Dispatched to Modal (${runner})${dispatched.modalCallId ? ` · call ${dispatched.modalCallId}` : ""}`,
       id,
@@ -409,12 +429,20 @@ async function launchComparisonJob(opts: {
 
 // ---------------- API ROUTES ----------------
 
+let healthCache: { until: number; promise: ReturnType<typeof checkModalHealth> } | undefined;
+function modalHealth() {
+  if (!healthCache || healthCache.until < Date.now()) {
+    healthCache = { until:Date.now()+60000, promise:checkModalHealth() };
+  }
+  return healthCache.promise;
+}
+
 app.get("/api/health", async (c) => {
   const modal = isModalConfigured()
-    ? { ...(await checkModalHealth()), mode: "live" as const }
+    ? { ...(await modalHealth()), mode: "live" as const }
     : {
-        configured: true,
-        reachable: true,
+        configured: false,
+        reachable: false,
         mode: "simulated" as const,
         status: { app: "open-pitch-blackbox-sim", workers: ["sim-modal-grf", "sim-modal-quadruped", "local-ocean"] },
       };
@@ -448,7 +476,7 @@ app.get("/api/policies", (c) => {
   const track = c.req.query("track");
   if (track && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
   const rows = getPolicies(track);
-  return c.json({ policies: rows.map(serializePolicy) });
+  return c.json({ policies: rows.map(p => serializePolicy(p,c.req.raw)) });
 });
 
 app.get("/api/policies/:id", (c) => {
@@ -458,6 +486,8 @@ app.get("/api/policies/:id", (c) => {
 });
 
 app.get("/api/policies/:id/download", (c) => {
+  const secret = getModalConfig().secret;
+  if (!secret || c.req.header("x-open-pitch-secret") !== secret) return c.json({error:"Private artifact"}, 403);
   const row = getPolicy(c.req.param("id"));
   if (!row || !row.file_path) return c.json({ error: "Policy checkpoint file not found" }, 404);
   const abs = resolve(UPLOADS_DIR, row.file_path);
@@ -506,7 +536,7 @@ app.post("/api/policies", async (c) => {
       uploadedFile = maybeFile as File;
     }
   } else {
-    const body = await c.req.json().catch(() => ({}));
+    const body: Record<string, any> = await c.req.json<Record<string, any>>().catch(() => ({}));
     trackRaw = String(body.track || "").trim();
     name = String(body.name || "").trim();
     authorsRaw = Array.isArray(body.authors) ? body.authors.join(", ") : String(body.authors || "").trim();
@@ -525,6 +555,8 @@ app.post("/api/policies", async (c) => {
   if (!name || name.length < 2 || name.length > 80) {
     return c.json({ error: "Team / policy name must be 2–80 characters" }, 400);
   }
+  if (uploadedFile && externalUrl) return c.json({error:"Provide one source"},400);
+  if (uploadedFile && !uploadedFile.size) return c.json({error:"Empty checkpoint"},400);
   if (!uploadedFile && !externalUrl) {
     return c.json({ error: "Provide either a policy checkpoint file upload or a direct checkpoint URL" }, 400);
   }
@@ -539,37 +571,53 @@ app.post("/api/policies", async (c) => {
         .filter(Boolean)
     : ["Anonymous"];
 
-  const id = `${slugify(name)}-${randomUUID().slice(0, 6)}`;
+  let id = `${slugify(name)}-${randomUUID().slice(0, 6)}`;
   const now = new Date().toISOString();
   let relFilePath: string | null = null;
   let fileName: string | null = null;
   let fileSize: number | null = null;
   let fileSha256: string | null = null;
 
+  let linked: PolicyRow | undefined;
   if (uploadedFile && uploadedFile.size > 0) {
     if (uploadedFile.size > 250 * 1024 * 1024) {
       return c.json({ error: "File too large (max 250 MB upload; use external URL for larger artifacts)" }, 413);
     }
     const safeName = (uploadedFile.name || "policy.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+    if (!TRACK_META[trackRaw].acceptedExts.includes(extname(safeName).toLowerCase()))
+      return c.json({error:"Unsupported file type for this track"},400);
+    const buf = Buffer.from(await uploadedFile.arrayBuffer());
+    fileSha256 = createHash("sha256").update(buf).digest("hex");
+    const approved = approvedPolicy(fileSha256);
+    if (approved) {
+      if (approved.track !== trackRaw) return c.json({error:"Checkpoint belongs to a different track"},400);
+      linked = approved;
+      id = approved.id;
+      controlArm = approved.track === "quadruped" ? "velocity" : "entity";
+      c.header("Set-Cookie", `pitch_${fileSha256}=${ownerProof(fileSha256)}; HttpOnly; Secure; SameSite=Strict; Path=/api/; Max-Age=7200`);
+      if (approved.file_sha256 === fileSha256 && approved.file_path && existsSync(join(UPLOADS_DIR,approved.file_path))
+          && ["valid","pending"].includes(approved.validation_status))
+        return c.json({policy:serializePolicy(approved), comparisons:[]});
+    }
     const policyDir = join(UPLOADS_DIR, id);
     mkdirSync(policyDir, { recursive: true });
     const absPath = join(policyDir, safeName);
-    const buf = Buffer.from(await uploadedFile.arrayBuffer());
     writeFileSync(absPath, buf);
     relFilePath = `${id}/${safeName}`;
     fileName = safeName;
     fileSize = buf.length;
-    fileSha256 = createHash("sha256").update(buf).digest("hex");
   }
 
-  const policyFormat = inferPolicyFormat(trackRaw, fileName || externalUrl, policyFormatExplicit);
+  const policyFormat = inferPolicyFormat(trackRaw, fileName || externalUrl);
+  if (policyFormatExplicit && policyFormat !== policyFormatExplicit)
+    return c.json({ error: "Format must match the track and file type" }, 400);
   let validationStatus: PolicyRow["validation_status"] = "pending";
   let validationObj: any = { message: "Queued for validation" };
 
   // Local immediate validation for Ocean JS policies
   if (policyFormat === "ocean-js" && relFilePath) {
     try {
-      validationObj = validateOceanJsPolicy(join(UPLOADS_DIR, relFilePath));
+      validationObj = oceanWorker({check:join(UPLOADS_DIR, relFilePath)},[relFilePath]);
       validationStatus = "valid";
     } catch (err) {
       validationStatus = "failed";
@@ -577,7 +625,10 @@ app.post("/api/policies", async (c) => {
     }
   }
 
-  db.prepare(`
+  if (linked) {
+    db.prepare(`UPDATE policies SET file_path=?, file_name=?, file_size=?, file_sha256=?, control_arm=?,
+        validation_status='pending',validation_json=NULL WHERE id=?`).run(relFilePath,fileName,fileSize,fileSha256,controlArm,id);
+  } else db.prepare(`
     INSERT INTO policies (
       id, track, name, authors, email, description, repo_url, kind, policy_format,
       control_arm, file_path, file_name, file_size, file_sha256, external_url,
@@ -605,54 +656,30 @@ app.post("/api/policies", async (c) => {
 
   let policy = getPolicy(id)!;
 
-  // Validate checkpoint on Modal if configured, otherwise run black-box simulated validation
   if (validationStatus === "pending") {
     const dlUrl = policyDownloadUrl(policy, getPublicBaseUrl(c.req.raw));
-    if (dlUrl && getModalConfig().validateUrl) {
-      const valRes = await validateCheckpointOnModal({
-        policy_id: id,
-        track: trackRaw,
-        policy_format: policyFormat,
-        download_url: dlUrl,
-        control_arm: controlArm,
+    if (linked && dlUrl && fileSha256) {
+      const val = await validateCheckpointOnModal({
+        policy_id: id, track: trackRaw, policy_format: policyFormat, download_url: dlUrl,
+        sha256: fileSha256, control_arm: controlArm,
       });
-      if (valRes.ok && valRes.report) {
-        const st = valRes.report.ok ? "valid" : "warning";
-        db.prepare("UPDATE policies SET validation_status = ?, validation_json = ? WHERE id = ?").run(
-          st,
-          JSON.stringify(valRes.report),
-          id,
-        );
-        policy = getPolicy(id)!;
-      }
-    } else if (!isModalConfigured()) {
-      const simVal = validateSimulatedCheckpoint({
-        track: trackRaw,
-        policyFormat,
-        fileName,
-        fileSize,
-        externalUrl,
-        controlArm,
-      });
-      db.prepare("UPDATE policies SET validation_status = 'valid', validation_json = ? WHERE id = ?").run(
-        JSON.stringify(simVal),
-        id,
-      );
-      policy = getPolicy(id)!;
+      const ok = val.ok && val.report?.ok && val.report.sha256 === fileSha256;
+      db.prepare("UPDATE policies SET validation_status = ?, validation_json = ? WHERE id = ?").run(
+        ok ? "valid" : "failed",
+        JSON.stringify(val.report || {ok:false,message:val.error || "Validation unavailable"}), id);
+    } else {
+      db.prepare("UPDATE policies SET validation_json = ? WHERE id=?").run(
+        JSON.stringify({message:"Saved for review. Weight validation and native runs require operator approval."}), id);
     }
+    policy = getPolicy(id)!;
   }
 
   // Optional auto-placement matches against baselines
   const spawnedComparisons: ComparisonRow[] = [];
-  if (autoEval && policy.validation_status !== "failed") {
+  if (autoEval && policy.validation_status === "valid" && policy.policy_format === "ocean-js") {
     const batchId = `placement-${id}`;
     const baselines = getPolicies(trackRaw).filter((p) => p.kind === "baseline" && p.id !== id);
-    const targets =
-      trackRaw === "puffer-ocean"
-        ? baselines.filter((b) => ["zonal-v2", "striker", "keeper-striker", "bully"].includes(b.id))
-        : trackRaw === "puffer-grf"
-          ? baselines.filter((b) => ["grf-bot-easy", "grf-bot-medium"].includes(b.id))
-          : getPolicies("quadruped").filter((p) => p.id !== id).slice(0, 2);
+    const targets = baselines.filter((b) => ["zonal-v2", "striker", "keeper-striker", "bully"].includes(b.id));
 
     for (const opp of targets) {
       const cmp = await launchComparisonJob({
@@ -716,8 +743,9 @@ app.get("/api/comparisons", async (c) => {
     if (row.status === "running" && row.modal_call_id && !row.modal_call_id.startsWith("sim-")) {
       const polled = await pollModalCallStatus(row.modal_call_id);
       if (polled.ok && polled.status === "completed" && polled.result) {
-        persistComparisonCompletion(row, polled.result);
-      } else if (polled.ok && polled.status === "failed") {
+        try { persistComparisonCompletion(getComparison(row.id)!, polled.result); }
+        catch { db.prepare("UPDATE comparisons SET status='failed', error='Invalid execution evidence' WHERE id=? AND status='running'").run(row.id); }
+      } else if (polled.ok && polled.status === "failed" && getComparison(row.id)?.status === "running") {
         db.prepare("UPDATE comparisons SET status = 'failed', error = ?, completed_at = ? WHERE id = ?").run(
           polled.error || "Modal job failed",
           new Date().toISOString(),
@@ -734,7 +762,7 @@ app.get("/api/comparisons", async (c) => {
 });
 
 app.post("/api/comparisons", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
+  const body: Record<string, any> = await c.req.json<Record<string, any>>().catch(() => ({}));
   const track = String(body.track || "");
   if (!isTrack(track)) return c.json({ error: "track must be puffer-grf, puffer-ocean, or quadruped" }, 400);
 
@@ -742,7 +770,12 @@ app.post("/api/comparisons", async (c) => {
   const episodes = Math.max(2, Math.min(1024, Number(body.episodes || TRACK_META[track].defaultEpisodes)));
   const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : Math.floor(Math.random() * 1_000_000);
   const swapSides = body.swapSides !== false;
-  const rated = body.rated !== false;
+  const native = body.execution === "native" && track !== "puffer-ocean";
+  const rated = track === "puffer-ocean" && body.rated === true;
+  if (track !== "puffer-ocean" && !native && body.execution !== "preview")
+    return c.json({ error: "Choose native or preview execution explicitly." },400);
+  if (!Number.isSafeInteger(episodes) || !Number.isSafeInteger(seed) || seed < 0 || seed > 2147480000)
+    return c.json({error:"Invalid episode count or seed"},400);
   const conditions: string[] = Array.isArray(body.conditions) && body.conditions.length
     ? body.conditions.map(String)
     : TRACK_META[track].defaultConditions;
@@ -780,6 +813,12 @@ app.post("/api/comparisons", async (c) => {
     return c.json({ error: `Unknown comparison mode: ${mode}` }, 400);
   }
 
+  if (conditions.length > 8 || conditions.some(c => c.length > 60)) return c.json({error:"Invalid conditions"},400);
+  if (native) {
+    if (mode !== "pair") return c.json({error:"Native runs require a single pair."},400);
+    const error = nativeError(c.req.raw,pairs[0][0],pairs[0][1],episodes,conditions,swapSides);
+    if (error) return c.json({error},403);
+  }
   const batchId = pairs.length > 1 ? `batch-${randomUUID().slice(0, 8)}` : null;
   const created: ComparisonRow[] = [];
   for (let i = 0; i < pairs.length; i++) {
@@ -794,6 +833,7 @@ app.post("/api/comparisons", async (c) => {
       swapSides,
       conditions,
       batchId,
+      native,
       rated,
     });
     created.push(cmp);
@@ -811,6 +851,7 @@ app.post("/api/comparisons", async (c) => {
 });
 
 app.post("/api/comparisons/import", async (c) => {
+  if (!checkAdmin(c.req.raw)) return c.json({error:"An operator key is required to publish rated results."},403);
   try {
     const ct = c.req.header("content-type") || "";
     let jsonObj: any = null;
@@ -829,7 +870,7 @@ app.post("/api/comparisons/import", async (c) => {
       if (body.policyBName) policyBName = String(body.policyBName);
       if (body.controlArm) controlArm = String(body.controlArm);
     } else {
-      const body = await c.req.json();
+      const body: Record<string, any> = await c.req.json<Record<string, any>>();
       jsonObj = body.data ?? body;
       policyAName = body.policyAName;
       policyBName = body.policyBName;
@@ -843,17 +884,37 @@ app.post("/api/comparisons/import", async (c) => {
   }
 });
 
+app.post("/api/isaac/:id/claim", (c) => {
+  const secret = getModalConfig().secret;
+  if (!secret || c.req.header("x-open-pitch-secret") !== secret) return c.json({error:"Unauthorized"},401);
+  const job = getComparison(c.req.param("id"));
+  if (job?.runner !== "isaac-lab" || job.status !== "queued" || job.rated)
+    return c.json({error:"No queued Isaac job"},409);
+  db.prepare("UPDATE comparisons SET status='running',logs='Starting Isaac Lab on Torch' WHERE id=?").run(job.id);
+  const policies = [job.policy_a_id,job.policy_b_id].map(id => ({ id, sha256:getPolicy(id)!.file_sha256 }));
+  return c.json({ job:serializeComparison(job), policies });
+});
+
+app.get("/api/comparisons/:id", (c) => {
+  const row = getComparison(c.req.param("id"));
+  if (!row) return c.json({error:"Series not found"},404);
+  return c.json(serializeComparison(row,new Map(getPolicies(row.track).map(p=>[p.id,p.name]))));
+});
+
 app.post("/api/webhooks/modal", async (c) => {
   const secret = getModalConfig().secret;
-  if (secret) {
+  if (!secret) return c.json({error:"Webhook disabled"},403);
+  {
     const provided = c.req.header("x-open-pitch-secret") || "";
     if (provided !== secret) return c.json({ error: "Unauthorized webhook" }, 401);
   }
-  const body = await c.req.json().catch(() => ({}));
+  const body: Record<string, any> = await c.req.json<Record<string, any>>().catch(() => ({}));
   const jobId = String(body.job_id || "");
   const comp = getComparison(jobId);
   if (!comp) return c.json({ error: `Unknown job_id: ${jobId}` }, 404);
 
+  if (comp.status !== "running" || !["modal-grf","isaac-lab"].includes(comp.runner) || comp.modal_call_id?.startsWith("sim-"))
+    return c.json({error:"Inactive job"},409);
   if (body.status === "failed") {
     db.prepare("UPDATE comparisons SET status = 'failed', error = ?, logs = COALESCE(?, logs), completed_at = ? WHERE id = ?").run(
       String(body.error || "Modal evaluation failed"),
@@ -865,7 +926,8 @@ app.post("/api/webhooks/modal", async (c) => {
   }
 
   if (body.status === "completed" && body.result) {
-    persistComparisonCompletion(comp, body.result);
+    try { persistComparisonCompletion(comp, body.result); }
+    catch { return c.json({error:"Invalid execution evidence"},422); }
     return c.json({ ok: true, status: "completed" });
   }
 

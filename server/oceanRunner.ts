@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { BOT_BY_ID, makeView, type Controller } from "../src/sim/bots";
 import { hashSeed } from "../src/sim/dmath";
 import { PLAYERS_PER_SIDE, SoccerEnv } from "../src/sim/env";
-import { UPLOADS_DIR } from "./db";
+const UPLOADS_DIR = process.env.DATA_DIR ? join(process.env.DATA_DIR, "uploads") : "data/uploads";
 import type { PolicyRow } from "./types";
 
 type StepFn = (env: SoccerEnv, slot: 0 | 1, outAct: Int8Array) => void;

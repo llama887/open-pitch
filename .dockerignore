@@ -1,0 +1,11 @@
+node_modules
+.git
+.astro
+dist
+data
+tmp-*
+.env*
+**/*.pt
+**/*.pth
+modal_worker
+server/generated

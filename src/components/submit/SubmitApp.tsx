@@ -1,5 +1,6 @@
+import Tracks from "../Tracks";
 import { useEffect, useRef, useState } from "react";
-import { COMPETITION_TRACKS, COMPETITION_TRACK_LIST, type CompetitionTrackId } from "../../lib/site";
+import { COMPETITION_TRACKS, type CompetitionTrackId } from "../../lib/site";
 
 interface HealthInfo {
   ok: boolean;
@@ -35,7 +36,7 @@ const TRACK_DETAILS: Record<
 > = {
   "puffer-grf": {
     formats: [
-      { value: "entity", label: "Entity observation", hint: "ADR self-play entity encoder → 19 actions" },
+      { value: "entity", label: "Entity observation", hint: "ADR self-play, including factored direction/button heads" },
       { value: "simple115", label: "Simple115 observation", hint: "115-float state vector → 19 actions" },
     ],
     defaultFormat: "entity",
@@ -43,7 +44,7 @@ const TRACK_DETAILS: Record<
     checklist: [
       "Trained on llama887/puffer-football (Google Research Football 11v11)",
       "PyTorch checkpoint (.pt / .pth) loadable with load_frozen_policy",
-      "Entity or simple115 observation → 19 discrete GRF actions",
+      "Entity or simple115 observation → 19-action or factored direction/button head",
       "Recurrent state resets cleanly on episode start",
       "Evaluated on Modal against built-in bots & submitted policies",
     ],
@@ -76,7 +77,7 @@ const TRACK_DETAILS: Record<
       "Safe to load via torch.load(..., weights_only=True)",
       "Shared MLP actor mapping 78-float body-frame obs → 12 joint targets at 50 Hz",
       "Includes adr_state for ADR evaluation conditions",
-      "Or import offline Isaac Sim eval_team.py / xplay JSON on /compare/",
+      "Use velocity control for paired Isaac Lab matches",
     ],
     cliExt: ".pt",
   },
@@ -100,17 +101,17 @@ export default function act(obs, out) {
 `;
 
 export default function SubmitApp() {
-  const [track, setTrack] = useState<CompetitionTrackId>("puffer-ocean");
+  const [track, setTrack] = useState<CompetitionTrackId>("puffer-grf");
   const [sourceMode, setSourceMode] = useState<"file" | "url">("file");
   const [name, setName] = useState("");
   const [authors, setAuthors] = useState("");
   const [email, setEmail] = useState("");
-  const [controlArm, setControlArm] = useState("11v11");
+  const [controlArm, setControlArm] = useState("entity");
   const [repoUrl, setRepoUrl] = useState("");
   const [description, setDescription] = useState("");
   const [externalUrl, setExternalUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [autoEval, setAutoEval] = useState(true);
+  const [autoEval, setAutoEval] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ policy: SubmittedPolicy; comparisons: any[] } | null>(null);
@@ -125,7 +126,7 @@ export default function SubmitApp() {
     setOrigin(window.location.origin);
     const params = new URLSearchParams(window.location.search);
     const qTrack = params.get("track") as CompetitionTrackId | null;
-    if (qTrack && qTrack in COMPETITION_TRACKS) {
+    if (qTrack && Object.hasOwn(COMPETITION_TRACKS, qTrack)) {
       setTrack(qTrack);
       setControlArm(TRACK_DETAILS[qTrack].defaultFormat);
     }
@@ -158,6 +159,11 @@ export default function SubmitApp() {
 
   const handleTrackChange = (next: CompetitionTrackId) => {
     setTrack(next);
+    setResult(null);
+    setFile(null);
+    setExternalUrl("");
+    setAutoEval(false);
+    if (fileInputRef.current) fileInputRef.current.value="";
     setControlArm(TRACK_DETAILS[next].defaultFormat);
     setError(null);
   };
@@ -252,6 +258,7 @@ export default function SubmitApp() {
         setError(data.error || `Submission failed (HTTP ${res.status})`);
       } else {
         setResult(data);
+        requestAnimationFrame(() => document.getElementById("receipt")?.scrollIntoView({block:"center"}));
         setName("");
         setFile(null);
         setExternalUrl("");
@@ -269,58 +276,23 @@ export default function SubmitApp() {
   -F "name=MyTeam-v1" \\
   -F "authors=Your Lab" \\
   -F "controlArm=${controlArm}" \\
-  -F "autoEval=true" \\
+  -F "autoEval=false" \\
   -F "file=@./checkpoint${detail.cliExt}"`;
 
   const evalBadgeText =
     track === "puffer-ocean"
       ? "Deterministic engine ready"
       : health?.modal?.mode === "live" && health?.modal?.reachable
-        ? "Cloud eval ready"
-        : "Preview runner (local)";
+        ? "Approved weights only"
+        : "Review queue";
 
   const evalBadgeGood = track === "puffer-ocean" || (health?.modal?.mode === "live" && health?.modal?.reachable);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <>
+    <Tracks track={track} onChange={handleTrackChange}/>
+    <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-w-0 flex-col gap-5">
-        {/* Compact 3-track picker */}
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Competition track">
-          {COMPETITION_TRACK_LIST.map((id) => {
-            const t = COMPETITION_TRACKS[id];
-            const active = id === track;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => handleTrackChange(id)}
-                className={`card flex flex-col p-3.5 text-left transition-colors ${
-                  active
-                    ? "!border-fg bg-accent/12 ring-2 ring-accent/60 dark:!border-accent dark:bg-accent/10"
-                    : "hover:border-line-strong"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-fg">{t.label}</span>
-                  <span
-                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[0.7rem] font-bold ${
-                      active
-                        ? "border-fg bg-accent text-accent-ink dark:border-accent"
-                        : "border-line-strong text-transparent"
-                    }`}
-                    aria-hidden="true"
-                  >
-                    ✓
-                  </span>
-                </div>
-                <span className="mt-1 text-xs text-muted">{t.fullName}</span>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Streamlined <30s upload form */}
         <form onSubmit={handleSubmit} className="card min-w-0 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
@@ -346,7 +318,7 @@ export default function SubmitApp() {
             </div>
           </div>
 
-          <p className="mt-3 text-sm leading-relaxed text-muted">{trackMeta.shortDesc}</p>
+
 
           {/* Essential fields first */}
           <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
@@ -397,7 +369,7 @@ export default function SubmitApp() {
             </div>
 
             {sourceMode === "file" ? (
-              <label className="mt-2.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-bg-sunk px-5 py-6 text-center transition-colors hover:border-fg/60 hover:bg-surface-2">
+              <label onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault(); setFile(e.dataTransfer.files[0] || null)}} className="mt-2.5 flex cursor-pointer focus-within:ring-2 focus-within:ring-cyan flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-bg-sunk px-5 py-6 text-center transition-colors hover:border-fg/60 hover:bg-surface-2">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -421,7 +393,7 @@ export default function SubmitApp() {
                 </svg>
                 {file ? (
                   <>
-                    <span className="mt-2 font-mono text-sm font-semibold text-fg">{file.name}</span>
+                    <span className="mt-2 max-w-full break-all font-mono text-sm font-semibold text-fg">{file.name}</span>
                     <span className="mt-0.5 text-xs text-good">
                       {file.size >= 1024 * 1024
                         ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
@@ -463,25 +435,12 @@ export default function SubmitApp() {
             )}
           </div>
 
-          <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
-            <input
-              type="checkbox"
-              checked={autoEval}
-              onChange={(e) => setAutoEval(e.target.checked)}
-              className="mt-1 h-4 w-4 accent-[var(--accent)]"
-            />
-            <span className="text-muted">
-              {evalBadgeGood ? (
-                <>
-                  <strong className="font-semibold text-fg">Run placement matches right away</strong> against baseline opponents so this policy gets rated immediately.
-                </>
-              ) : (
-                <>
-                  <strong className="font-semibold text-fg">Queue an unrated preview check</strong> after upload — official Elo ratings update on the next Modal or imported eval round.
-                </>
-              )}
-            </span>
-          </label>
+          {track === "puffer-ocean" && file?.name.match(/\.m?js$/i) ?
+            <label className="mt-4 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={autoEval} onChange={e=>setAutoEval(e.target.checked)} />
+              Run rated placement matches against the house bots
+            </label> :
+            <p className="mt-4 text-sm text-muted">Uploads leave ratings unchanged. Native runs require approved weights. Previews use simulated scores.</p>}
 
           {/* Optional metadata tucked cleanly out of the way */}
           <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
@@ -538,7 +497,7 @@ export default function SubmitApp() {
             </div>
           )}
 
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="mt-5 flex flex-wrap gap-2.5 sm:items-center">
             <button type="submit" disabled={submitting} className="btn btn-primary h-11 px-6 disabled:opacity-60">
               {submitting ? "Uploading & validating…" : "Submit a policy"}
             </button>
@@ -550,13 +509,13 @@ export default function SubmitApp() {
 
         {/* Submission confirmation */}
         {result && (
-          <div className="card border-good/40 bg-good/5 p-5">
+          <div id="receipt" role="status" className="card border-good/40 bg-good/5 p-5 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="eyebrow text-good">Submitted</p>
                 <h3 className="h-display mt-1 text-2xl">{result.policy.name}</h3>
               </div>
-              <span className="chip font-mono">{result.policy.id}</span>
+              <span className="text-xs font-mono break-all">{result.policy.id}</span>
             </div>
             <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-3">
               <div>
@@ -617,10 +576,10 @@ export default function SubmitApp() {
             )}
             <div className="mt-4 flex flex-wrap gap-2.5">
               <a
-                href={`/compare/?track=${result.policy.track}&a=${encodeURIComponent(result.policy.id)}&tab=diff`}
+                href={`/compare/?track=${result.policy.track}&a=${encodeURIComponent(result.policy.id)}&tab=run`}
                 className="btn btn-primary h-9 text-xs"
               >
-                View head-to-head →
+                Use in comparison →
               </a>
               <a href="/leaderboard/" className="btn btn-ghost h-9 text-xs">
                 View leaderboard
@@ -644,13 +603,13 @@ export default function SubmitApp() {
       </div>
 
       {/* Track-aware checklist sidebar (moves cleanly above steps on mobile via natural order) */}
-      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:self-start">
-        <div className="card p-5">
-          <p className="eyebrow">Checklist · {trackMeta.label}</p>
+      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
+        <div className="card p-6">
+          <h2 className="h-display text-2xl">Before you upload</h2>
           <ul className="mt-3 flex flex-col gap-2.5 text-sm">
             {detail.checklist.map((item) => (
               <li key={item} className="flex gap-2.5">
-                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-cyan" aria-hidden="true" />
                 <span className="text-muted">{item}</span>
               </li>
             ))}
@@ -662,7 +621,7 @@ export default function SubmitApp() {
           <p className="eyebrow">Need offline sync?</p>
           <p className="mt-2 text-xs leading-relaxed text-muted">
             Already ran <code className="font-mono">eval_team.py</code>, <code className="font-mono">xplay</code>, or{" "}
-            <code className="font-mono">attack_vs_defence.py</code> on a GPU cluster? Upload the JSON directly on the{" "}
+            <code className="font-mono">attack_vs_defence.py</code> on a GPU cluster? Import the JSON on the{" "}
             <a href={`/compare/?track=${track}&tab=queue`} className="font-semibold text-fg underline">
               Queue &amp; import tab
             </a>
@@ -671,5 +630,6 @@ export default function SubmitApp() {
         </div>
       </aside>
     </div>
+    </>
   );
 }

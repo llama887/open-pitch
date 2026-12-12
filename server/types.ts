@@ -37,7 +37,7 @@ export interface ComparisonRow {
   track: TrackId;
   policy_a_id: string;
   policy_b_id: string;
-  runner: "local-ocean" | "modal-grf" | "modal-quadruped" | "modal-ocean" | "imported";
+  runner: "isaac-lab" | "local-ocean" | "modal-grf" | "modal-quadruped" | "modal-ocean" | "imported";
   status: "queued" | "running" | "completed" | "failed";
   modal_call_id: string | null;
   episodes: number;

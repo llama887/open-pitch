@@ -106,9 +106,9 @@ export const COMPETITION_TRACKS: Record<
     fullName: "Google Research Football 11v11",
     family: "PufferFootball",
     shortDesc: "Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football), evaluated on Modal.",
-    engineNote: "Entity or Simple115 obs → 19 discrete actions per player",
+    engineNote: "Entity or Simple115 · classic or factored action heads",
     accept: ".pt,.pth,.onnx",
-    defaultEpisodes: 32,
+    defaultEpisodes: 8,
     conditions: [
       { id: "adr:difficulty:0.25", label: "Difficulty 0.25" },
       { id: "adr:difficulty:0.5", label: "Difficulty 0.50" },
@@ -124,7 +124,7 @@ export const COMPETITION_TRACKS: Record<
     shortDesc: "Four simulated Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim / Isaac Lab.",
     engineNote: "78-float body-frame obs → 12 joint targets at 50 Hz",
     accept: ".pt,.pth",
-    defaultEpisodes: 256,
+    defaultEpisodes: 8,
     conditions: [
       { id: "d0.25", label: "Difficulty 0.25" },
       { id: "d0.5", label: "Difficulty 0.50" },
