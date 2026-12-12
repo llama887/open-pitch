@@ -50,21 +50,6 @@ const TRACK_DETAILS: Record<
     ],
     cliExt: ".pt",
   },
-  "puffer-ocean": {
-    formats: [
-      { value: "11v11", label: "Ocean 11v11", hint: "207-float obs → 22 discrete actions (steer + throttle)" },
-    ],
-    defaultFormat: "11v11",
-    placeholderName: "e.g. ExampleLab-Ocean-v1",
-    checklist: [
-      "Built for PufferLib 5.0 ocean/soccer with PLAYERS_PER_SIDE 11",
-      "Reads 207-float observation, outputs 22 discrete actions (3 values each)",
-      "JS/ESM policy (.mjs/.js) runs deterministically right on the server",
-      "Under 2 ms per tick on one CPU core, no network access",
-      "Replays deterministically from match seeds",
-    ],
-    cliExt: ".mjs",
-  },
   quadruped: {
     formats: [
       { value: "velocity", label: "Velocity control", hint: "78-float obs → 12 joint velocity targets (6 rad/s)" },
@@ -83,23 +68,6 @@ const TRACK_DETAILS: Record<
   },
 };
 
-const STARTER_JS_POLICY = `// Starter Ocean 2D 11v11 policy
-// obs: Float32Array(207) | out: Int8Array(22) pairs of [steer, throttle] in {-1, 0, 1}
-export default function act(obs, out) {
-  const N = 11;
-  const relOffset = 9 + 6 * 2 * N; // 141
-  for (let i = 0; i < N; i++) {
-    const base = relOffset + i * 6;
-    const ballFwd = obs[base];
-    const ballLeft = obs[base + 1];
-    const goalLeft = obs[base + 4];
-    const steerTarget = i === 0 ? ballLeft : (Math.abs(ballFwd) < 0.08 ? goalLeft : ballLeft);
-    out[2 * i] = steerTarget > 0.015 ? 1 : steerTarget < -0.015 ? -1 : 0;
-    out[2 * i + 1] = ballFwd > -0.15 ? 1 : 0;
-  }
-}
-`;
-
 export default function SubmitApp() {
   const [track, setTrack] = useState<CompetitionTrackId>("puffer-grf");
   const [sourceMode, setSourceMode] = useState<"file" | "url">("file");
@@ -111,10 +79,9 @@ export default function SubmitApp() {
   const [description, setDescription] = useState("");
   const [externalUrl, setExternalUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [autoEval, setAutoEval] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ policy: SubmittedPolicy; comparisons: any[] } | null>(null);
+  const [result, setResult] = useState<{ policy: SubmittedPolicy } | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [origin, setOrigin] = useState("https://open-pitch-production.up.railway.app");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -137,23 +104,6 @@ export default function SubmitApp() {
   }, []);
 
   useEffect(() => {
-    if (!result?.comparisons?.some((c) => c.status === "running" || c.status === "queued")) return;
-    const ids = new Set(result.comparisons.map((c) => c.id));
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/comparisons?track=${result.policy.track}&limit=30`);
-        if (!res.ok) return;
-        const data = await res.json();
-        const updated = (data.comparisons || []).filter((c: any) => ids.has(c.id));
-        if (updated.length > 0) {
-          setResult((prev) => (prev ? { ...prev, comparisons: updated } : prev));
-        }
-      } catch {}
-    }, 1200);
-    return () => clearInterval(timer);
-  }, [result]);
-
-  useEffect(() => {
     window.dispatchEvent(new CustomEvent("openpitch:track", { detail: track }));
   }, [track]);
 
@@ -162,47 +112,12 @@ export default function SubmitApp() {
     setResult(null);
     setFile(null);
     setExternalUrl("");
-    setAutoEval(false);
     if (fileInputRef.current) fileInputRef.current.value="";
     setControlArm(TRACK_DETAILS[next].defaultFormat);
     setError(null);
   };
 
-  const downloadStarter = () => {
-    const blob = new Blob([STARTER_JS_POLICY], { type: "application/javascript" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "starter_policy_11v11.mjs";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const fillDemoSubmission = () => {
-    const suffix = Math.floor(100 + Math.random() * 900);
-    setSourceMode("file");
-    setAuthors("Example Lab");
-    if (track === "puffer-grf") {
-      setName(`Demo-GRF-${suffix}`);
-      setControlArm("entity");
-      setDescription("Sample GRF policy submission for testing the upload and comparison flow.");
-      setFile(new File([`OPEN_PITCH_DEMO_GRF_CKPT_${suffix}`], `demo_grf_${suffix}.pt`, { type: "application/octet-stream" }));
-    } else if (track === "quadruped") {
-      setName(`Demo-Go2-${suffix}`);
-      setControlArm("velocity");
-      setDescription("Sample Go2 2v2 velocity checkpoint for testing submission validation.");
-      setFile(new File([`OPEN_PITCH_DEMO_GO2_CKPT_${suffix}`], `model_iteration_${suffix}00.pt`, { type: "application/octet-stream" }));
-    } else {
-      setName(`Demo-Ocean-${suffix}`);
-      setControlArm("11v11");
-      setDescription("Starter 11v11 scripted policy (runs on the real deterministic Ocean engine).");
-      setFile(new File([STARTER_JS_POLICY], `demo_ocean_${suffix}.mjs`, { type: "application/javascript" }));
-    }
-    setAutoEval(true);
-    setError(null);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setResult(null);
@@ -232,7 +147,6 @@ export default function SubmitApp() {
         if (controlArm) fd.append("controlArm", controlArm);
         if (repoUrl.trim()) fd.append("repoUrl", repoUrl.trim());
         if (description.trim()) fd.append("description", description.trim());
-        fd.append("autoEval", String(autoEval));
         fd.append("file", file);
         res = await fetch("/api/policies", { method: "POST", body: fd });
       } else {
@@ -248,7 +162,6 @@ export default function SubmitApp() {
             repoUrl: repoUrl.trim() || undefined,
             description: description.trim() || undefined,
             externalUrl: externalUrl.trim(),
-            autoEval,
           }),
         });
       }
@@ -276,17 +189,14 @@ export default function SubmitApp() {
   -F "name=MyTeam-v1" \\
   -F "authors=Your Lab" \\
   -F "controlArm=${controlArm}" \\
-  -F "autoEval=false" \\
   -F "file=@./checkpoint${detail.cliExt}"`;
 
   const evalBadgeText =
-    track === "puffer-ocean"
-      ? "Deterministic engine ready"
-      : health?.modal?.mode === "live" && health?.modal?.reachable
+    health?.modal?.mode === "live" && health?.modal?.reachable
         ? "Approved weights only"
         : "Review queue";
 
-  const evalBadgeGood = track === "puffer-ocean" || (health?.modal?.mode === "live" && health?.modal?.reachable);
+  const evalBadgeGood = (health?.modal?.mode === "live" && health?.modal?.reachable);
 
   return (
     <>
@@ -305,16 +215,6 @@ export default function SubmitApp() {
                 </span>
               </div>
               <h2 className="h-display mt-1.5 text-3xl">{trackMeta.fullName}</h2>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={fillDemoSubmission} className="btn btn-ghost h-8 px-3 text-xs">
-                Fill demo
-              </button>
-              {track === "puffer-ocean" && (
-                <button type="button" onClick={downloadStarter} className="btn btn-ghost h-8 px-3 text-xs">
-                  Starter .mjs
-                </button>
-              )}
             </div>
           </div>
 
@@ -405,16 +305,7 @@ export default function SubmitApp() {
                   <>
                     <span className="mt-2 text-sm font-semibold text-fg">Drop checkpoint or click to browse</span>
                     <span className="mt-1 text-xs text-subtle">
-                      {track === "puffer-ocean" ? (
-                        <>
-                          Runs immediately: <code className="font-mono text-fg">.mjs, .js</code> · Queued batch eval:{" "}
-                          <code className="font-mono">.onnx, .pt, .bin</code> (up to 250 MB)
-                        </>
-                      ) : (
-                        <>
                           Accepted: <code className="font-mono">{trackMeta.accept}</code> · up to 250 MB
-                        </>
-                      )}
                     </span>
                   </>
                 )}
@@ -435,12 +326,7 @@ export default function SubmitApp() {
             )}
           </div>
 
-          {track === "puffer-ocean" && file?.name.match(/\.m?js$/i) ?
-            <label className="mt-4 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={autoEval} onChange={e=>setAutoEval(e.target.checked)} />
-              Run rated placement matches against the house bots
-            </label> :
-            <p className="mt-4 text-sm text-muted">Uploads leave ratings unchanged. Native runs require approved weights. Previews use simulated scores.</p>}
+            <p className="mt-4 text-sm text-muted">Uploads leave ratings unchanged. Native runs require approved weights. Previews use simulated scores.</p>
 
           {/* Optional metadata tucked cleanly out of the way */}
           <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
@@ -535,44 +421,6 @@ export default function SubmitApp() {
             </div>
             {result.policy.validation?.message && (
               <p className="mt-2 font-mono text-xs text-fg">{result.policy.validation.message}</p>
-            )}
-            {result.comparisons.length > 0 && (
-              <div className="mt-4 border-t border-line pt-3">
-                <p className="text-xs font-semibold text-fg">
-                  Placement series ({result.comparisons.length}):
-                </p>
-                <ul className="mt-2 flex flex-col gap-1.5 text-xs">
-                  {result.comparisons.map((cm) => (
-                    <li key={cm.id} className="flex flex-col gap-1 rounded-lg bg-surface px-3 py-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-fg">
-                          {cm.policyAName || cm.policyAId} vs {cm.policyBName || cm.policyBId}
-                        </span>
-                        <span
-                          className={`font-mono ${
-                            cm.status === "completed"
-                              ? "text-good"
-                              : cm.status === "failed"
-                                ? "text-bad"
-                                : "text-warn animate-pulse"
-                          }`}
-                        >
-                          {cm.status === "completed"
-                            ? `${cm.winsA}W–${cm.draws}D–${cm.winsB}L (${Math.round((cm.scoreA ?? 0) * 100)}%)`
-                            : cm.status === "failed"
-                              ? `failed: ${cm.error}`
-                              : `running (${cm.runner})…`}
-                        </span>
-                      </div>
-                      {cm.status === "running" && cm.logs && (
-                        <p className="truncate font-mono text-[0.7rem] text-subtle">
-                          {String(cm.logs).split("\n").slice(-1)[0]}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
             )}
             <div className="mt-4 flex flex-wrap gap-2.5">
               <a

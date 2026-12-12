@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { setTimeout as pause } from "node:timers/promises";
 
 const data = mkdtempSync(join(tmpdir(),"pitch-test-"));
 const auth = randomUUID();
@@ -34,20 +33,21 @@ const worker = createServer(async(req,res)=>{
 worker.listen(0,"127.0.0.1");
 await once(worker,"listening");
 const port=worker.address().port;
-const base = "http://127.0.0.1:"+(port+1);
+let base;
 const server=spawn(process.execPath,["--import","tsx","server/index.ts"],{
-  env:{...process.env,PORT:String(port+1),PUBLIC_URL:base,DATA_DIR:data,OPEN_PITCH_MODAL_SECRET:auth,
+  env:{...process.env,PORT:"0",PUBLIC_URL:"",DATA_DIR:data,OPEN_PITCH_MODAL_SECRET:auth,
   MODAL_BASE_URL:"http://127.0.0.1:"+port,OPEN_PITCH_RUN_LIMIT:"1",OPEN_PITCH_APPROVED:ids.map(id=>sha(id)+":"+id).join(",")},
   stdio:["ignore","pipe","inherit"]});
 const api=(p,opts)=>fetch(base+"/api/"+p,opts);
 const post=(p,obj,h={})=>api(p,{method:"POST",headers:{"content-type":"application/json",...h},body:JSON.stringify(obj)});
 const board=async t=>(await(await api("leaderboard?track="+t)).json()).totalEpisodes;
 try {
-  await once(server.stdout,"data");
-  await pause(200);
+  const [banner] = await once(server.stdout,"data");
+  base = "http://127.0.0.1:"+banner.toString().match(/0\.0\.0\.0:(\d+)/)[1];
   assert.equal(await board("puffer-grf"),480);
   assert.equal(await board("quadruped"),38400);
-  assert.equal(await board("puffer-ocean"),2688);
+  assert.equal((await api("leaderboard?track=puffer-ocean")).status,400);
+  assert.deepEqual((await(await api("tracks")).json()).tracks.map(t=>t.id).sort(),["puffer-grf","quadruped"]);
   assert.equal((await post("webhooks/modal",{})).status,401);
   const cookies=[];
   for (const [i,id] of ids.entries()) {
@@ -95,14 +95,9 @@ try {
     assert.equal(await board(track),i?38400:480);
   }
   assert.equal(dispatches,1);
-  const file=new FormData();file.append("track","puffer-ocean");file.append("name","test");
-  file.append("file",new Blob(["export default function act(obs,out){out.fill(0)}"]),"test.mjs");
-  const ocean=await(await api("policies",{method:"POST",body:file})).json();
-  assert.equal(ocean.policy.validationStatus,"valid",ocean.policy.validation?.message);
-  const local=await(await post("comparisons",{track:"puffer-ocean",episodes:2,policyAId:ocean.policy.id,policyBId:"striker",rated:false})).json();
-  assert.equal(local.comparisons[0].status,"completed",local.comparisons[0].error);
-  assert.equal(await board("puffer-ocean"),2688);
-  console.log("PASS: three ladders, private uploads, validation, deduplication, dispatch limits, claims, callbacks, Ocean JS and unrated persistence.");
+  assert.equal((await post("policies",{track:"puffer-ocean"})).status,400);
+  assert.equal((await post("comparisons",{track:"puffer-ocean"})).status,400);
+  console.log("PASS: two ladders, private uploads, validation, deduplication, dispatch limits, claims, callbacks, retired track rejection and unrated persistence.");
 } finally {
   worker.close();
   const exited=once(server,"exit");

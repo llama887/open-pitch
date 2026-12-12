@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { Crest } from "../Crest";
-import { BOT_SLOT, COMPETITION_TRACKS, teamHref, type CompetitionTrackId } from "../../lib/site";
+import { COMPETITION_TRACKS, type CompetitionTrackId } from "../../lib/site";
 
 interface Standing {
   id: string;
@@ -85,7 +84,6 @@ export default function LiveLadderPanel({
   const hasSubmissions = board.standings.some((s) => s.kind === "submission");
   const hasBaselines = board.standings.some((s) => s.kind === "baseline");
   const showKindBadge = hasSubmissions && hasBaselines;
-  const hasOceanCrests = track === "puffer-ocean";
 
   return (
     <div className="card overflow-hidden">
@@ -125,7 +123,6 @@ export default function LiveLadderPanel({
             <tbody>
               {board.standings.map((s, idx) => {
                 const customAuthors = s.authors.filter((a) => !DEFAULT_AUTHORS.has(a));
-                const isHouseBot = hasOceanCrests && s.id in BOT_SLOT;
                 const parsed = splitPolicyName(s.name);
                 return (
                   <tr key={s.id} className="hover:bg-surface-2">
@@ -142,19 +139,9 @@ export default function LiveLadderPanel({
                     </td>
                     <td className="align-middle">
                       <div className="flex items-center gap-2.5">
-                        {isHouseBot && <Crest id={s.id} size={24} />}
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            {isHouseBot ? (
-                              <a
-                                href={teamHref(s.id, "pufferfootball", "11v11")}
-                                className="font-medium text-fg hover:underline"
-                              >
-                                {parsed.main}
-                              </a>
-                            ) : (
                               <span className="font-medium text-fg" title={s.name}>{parsed.main}</span>
-                            )}
                             {parsed.sub && (
                               <span className="font-mono text-[0.68rem] text-subtle">{parsed.sub}</span>
                             )}

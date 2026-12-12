@@ -9,7 +9,7 @@ RUN npm ci
 # Copy application source
 COPY . .
 
-# Build Astro static site + CLI bundles
+# Build Astro static site
 RUN npm run build
 
 ENV NODE_ENV=production

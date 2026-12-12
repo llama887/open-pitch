@@ -6,10 +6,7 @@ import { join } from "node:path";
 
 const out = process.argv[2] ?? "shots/latest";
 const base = process.argv[3] ?? "http://localhost:4321";
-const routes = process.argv.slice(4).length ? process.argv.slice(4) : [
-  "/", "/leaderboard/", "/leaderboard/pufferfootball/11v11/", "/quadruped/",
-  "/teams/zonal-v2/", "/arena/", "/replay/?board=pufferfootball-11v11&m=pf11-10-2455", "/rules/", "/submit/",
-];
+const routes = process.argv.slice(4).length ? process.argv.slice(4) : ["/", "/leaderboard/", "/quadruped/", "/rules/", "/submit/", "/compare/"];
 const viewports = [
   { name: "desktop", width: 1440, height: 900 },
   { name: "mobile", width: 390, height: 844 },

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ComparisonRow, MatchRow, PolicyRow, TrackId } from "./types";
@@ -101,75 +101,7 @@ export function seedInitialData(): void {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
   `);
 
-  // 1. Seed PufferFootball Ocean 2D house bots + historical season matches from league.json
-  const leaguePath = join(PROJECT_ROOT, "src", "data", "league.json");
-  if (existsSync(leaguePath)) {
-    const league = JSON.parse(readFileSync(leaguePath, "utf8"));
-    const standings = league.boards?.["pufferfootball-11v11"]?.standings || [];
-    for (const bot of standings) {
-      insertPolicy.run(
-        bot.id,
-        "puffer-ocean",
-        bot.name,
-        JSON.stringify(["Open Pitch House Bot"]),
-        null,
-        bot.blurb || null,
-        "https://github.com/PufferAI/PufferLib",
-        "baseline",
-        "ocean-house",
-        "11v11",
-        "valid",
-        JSON.stringify({ ok: true, obs_dim: 207, act_dim: 22, runner: "browser+node" }),
-        now,
-      );
-    }
-
-    // Seed historical rated matches once if no puffer-ocean matches exist yet
-    const matchCount = (
-      db.prepare("SELECT COUNT(*) as c FROM matches WHERE track = 'puffer-ocean'").get() as { c: number }
-    ).c;
-
-    if (matchCount === 0) {
-      const boardJsonPath = join(PROJECT_ROOT, "public", "data", "pufferfootball-11v11.json");
-      if (existsSync(boardJsonPath)) {
-        const parsed = JSON.parse(readFileSync(boardJsonPath, "utf8"));
-        const matches = Array.isArray(parsed) ? parsed : parsed.matches || [];
-        const insertMatch = db.prepare(`
-          INSERT OR IGNORE INTO matches (
-            id, comparison_id, track, policy_a_id, policy_b_id, seed, condition,
-            goals_a, goals_b, score_a, weight, ticks, replay_url, created_at
-          ) VALUES (?, NULL, 'puffer-ocean', ?, ?, ?, '11v11', ?, ?, ?, 1, ?, ?, ?)
-        `);
-        db.exec("BEGIN");
-        try {
-          for (const m of matches) {
-            const sc = m.s || m.score || [0, 0];
-            const ga = sc[0] ?? 0;
-            const gb = sc[1] ?? 0;
-            const sa = ga > gb ? 1 : ga < gb ? 0 : 0.5;
-            insertMatch.run(
-              m.id,
-              m.a,
-              m.b,
-              m.seed ?? null,
-              ga,
-              gb,
-              sa,
-              m.steps ?? m.ticks ?? null,
-              `/replay/?board=pufferfootball-11v11&m=${encodeURIComponent(m.id)}`,
-              league.generatedAt || now,
-            );
-          }
-          db.exec("COMMIT");
-        } catch (err) {
-          db.exec("ROLLBACK");
-          throw err;
-        }
-      }
-    }
-  }
-
-  // 2. Seed PufferFootball GRF (llama887/puffer-football) built-in scripted/engine opponents ONLY (zero invented matches)
+  // Seed PufferFootball GRF (llama887/puffer-football) built-in scripted/engine opponents ONLY (zero invented matches)
   const grfBaselines = [
     {
       id: "grf-bot-hard",
@@ -263,12 +195,12 @@ export function getPolicies(track?: string): PolicyRow[] {
       .all(track) as unknown as PolicyRow[];
   }
   return db
-    .prepare("SELECT * FROM policies WHERE status = 'active' ORDER BY track ASC, kind ASC, created_at DESC")
+    .prepare("SELECT * FROM policies WHERE track IN ('puffer-grf','quadruped') AND status = 'active' ORDER BY track ASC, kind ASC, created_at DESC")
     .all() as unknown as PolicyRow[];
 }
 
 export function getPolicy(id: string): PolicyRow | undefined {
-  return db.prepare("SELECT * FROM policies WHERE id = ?").get(id) as unknown as PolicyRow | undefined;
+  return db.prepare("SELECT * FROM policies WHERE track IN ('puffer-grf','quadruped') AND id = ?").get(id) as unknown as PolicyRow | undefined;
 }
 
 export function getComparisons(track?: string, limit = 60): ComparisonRow[] {
@@ -278,12 +210,12 @@ export function getComparisons(track?: string, limit = 60): ComparisonRow[] {
       .all(track, limit) as unknown as ComparisonRow[];
   }
   return db
-    .prepare("SELECT * FROM comparisons ORDER BY created_at DESC LIMIT ?")
+    .prepare("SELECT * FROM comparisons WHERE track IN ('puffer-grf','quadruped') ORDER BY created_at DESC LIMIT ?")
     .all(limit) as unknown as ComparisonRow[];
 }
 
 export function getComparison(id: string): ComparisonRow | undefined {
-  return db.prepare("SELECT * FROM comparisons WHERE id = ?").get(id) as unknown as ComparisonRow | undefined;
+  return db.prepare("SELECT * FROM comparisons WHERE track IN ('puffer-grf','quadruped') AND id = ?").get(id) as unknown as ComparisonRow | undefined;
 }
 
 export function getMatchesByTrack(track: TrackId): MatchRow[] {
@@ -292,7 +224,7 @@ export function getMatchesByTrack(track: TrackId): MatchRow[] {
     .all(track) as unknown as MatchRow[];
 }
 
-/** Only verified real matches (seed-ocean, imported eval JSONs, live Modal runs) — excludes simulated preview runs. */
+/** Only verified real matches (imported eval JSONs, live Modal runs) — excludes simulated preview runs. */
 export function getRatedMatchesByTrack(track: TrackId): MatchRow[] {
   return db
     .prepare(`

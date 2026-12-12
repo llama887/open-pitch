@@ -8,7 +8,6 @@ import { QUAD, TRACKS, href, quadFile } from "../../lib/site";
 
 const data = isaac as unknown as IsaacData;
 const meta = TRACKS.quadruped;
-const ladder = data.ladder;
 const totalEpisodes = data.recordings.reduce((t, r) => t + r.episodeCount, 0);
 const published = data.recordings.reduce((t, r) => t + r.episodes.length, 0);
 const file = (path: string) => ({ path, url: quadFile(path) });
@@ -24,7 +23,7 @@ const spec: [string, string, ReturnType<typeof file>][] = [
   ["Policy", "One shared MLP actor-critic [512, 256, 128] drives all four robots, each on its own observation.", file("src/robot_soccer/team_train.py")],
 ];
 ---
-<Base title="Quadruped Go2 2v2" active="leaderboard" description="Unitree Go2 2v2 soccer in Isaac Sim: recorded matches, the env spec, contact signals for fouls, and the evaluation ladder.">
+<Base title="Quadruped Go2 2v2" active="replays" description="Unitree Go2 2v2 soccer in Isaac Sim: recorded matches, the env spec, contact signals for fouls, and the evaluation ladder.">
   <section class="border-b border-line">
     <div class="container-x py-10">
       <nav class="flex items-center gap-2 text-xs text-subtle" aria-label="Breadcrumb">

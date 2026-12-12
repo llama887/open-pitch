@@ -1,20 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
+import { href } from "../lib/site";
 import SubmitApp from "../components/submit/SubmitApp";
-import { obsSize, ppsForMode } from "../sim/env";
-import { PF_MODE, href } from "../lib/site";
-
-const N = ppsForMode(PF_MODE);
-const OBS = obsSize(N);
-const steps = [
-  { id: "get", title: "Build the env" },
-  { id: "train", title: "Train a team" },
-  { id: "check", title: "Study the house bots" },
-  { id: "package", title: "Package the policy" },
-  { id: "send", title: "Submit" },
-];
 ---
-<Base title="Submit a policy" active="submit" description="Upload your policy for Google Research Football, Ocean 2D or Quadruped Go2.">
+<Base title="Submit a policy" active="submit" description="Upload your policy for Google Research Football or Quadruped Go2.">
   <section class="field-head">
     <div class="container-x">
       <h1 class="h-display">Submit a policy</h1>
@@ -27,13 +16,6 @@ const steps = [
   </section>
 
   <section class="border-t border-line pt-10" id="packaging-guide">
-    <div class="container-x mb-2" data-guide-panel="puffer-ocean">
-      <p class="eyebrow">Walkthrough · Ocean 2D 11v11</p>
-      <h2 class="h-display mt-1 text-4xl">Training &amp; packaging guide (Ocean 2D 11v11)</h2>
-      <p class="mt-2 max-w-2xl text-sm text-muted">
-        Build and train on PufferLib Ocean 11v11, or package a deterministic JavaScript policy for instant server-side matches.
-      </p>
-    </div>
     <div class="container-x mb-6 hidden" data-guide-panel="puffer-grf">
       <p class="eyebrow">Walkthrough · Google Research Football 11v11</p>
       <h2 class="h-display mt-1 text-4xl">Training &amp; packaging guide (Google Research Football 11v11)</h2>
@@ -84,112 +66,6 @@ const steps = [
     </div>
   </section>
 
-  <div class="container-x grid grid-cols-[minmax(0,1fr)] gap-10 pt-10 lg:grid-cols-[minmax(0,1fr)_20rem]" data-guide-panel="puffer-ocean">
-    <ol class="flex min-w-0 flex-col gap-10">
-      {steps.map((s, i) => (
-        <li id={s.id} class="relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-3 sm:gap-4">
-          <span class="h-display grid h-10 w-10 place-items-center rounded-xl border border-line-strong bg-surface text-xl tabular">{i + 1}</span>
-          <div class="min-w-0 pt-1">
-            <h2 class="h-display text-3xl">{s.title}</h2>
-            {s.id === "get" && (
-              <div class="prose-pitch">
-                <p>The env is <code>ocean/soccer</code> in PufferLib 5.0. It is compiled into the trainer, so you build once per env:</p>
-<pre class="codeblock not-prose" tabindex="0"><span class="c"># PufferLib 5.0, pinned to the revision this site's port and config were checked against</span>
-<span class="k">git</span> clone https://github.com/PufferAI/PufferLib.git
-<span class="k">cd</span> PufferLib
-<span class="k">git</span> checkout 4152252          <span class="c"># soccer.h unchanged since a652979</span>
-<span class="k">./build.sh</span> soccer          <span class="c"># native train/eval binary -> ./puffer</span></pre>
-                <p>Compiler and GPU prerequisites are in <a href="https://puffer.ai">PufferLib's docs</a>. The upstream header plays five a side; the ladder is <strong>11v11</strong>. Two lines change: the team size, and <code>ACT_SIZES</code>, which lists one 3 per action and needs {2 * N} of them. The five-entry fallback spawn tables can stay as they are: C zero-fills the rest, and the browser port does the same.</p>
-<pre class="codeblock not-prose" tabindex="0"><span class="c"># ocean/soccer/soccer.h, 11v11</span>
-<span class="k">sed</span> -i <span class="s">'s/define PLAYERS_PER_SIDE 5/define PLAYERS_PER_SIDE 11/;
-        s/define ACT_SIZES {"{"}.*{"}"}/define ACT_SIZES {"{"}3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3{"}"}/'</span> ocean/soccer/soccer.h
-<span class="k">./build.sh</span> soccer          <span class="c"># obs {OBS} floats, {2 * N} actions of 3 values</span></pre>
-                <p>The field rescales by <code>1.125·√N</code> on its own, the same geometry the ladder uses. We haven't compiled the 11v11 build here, so if it complains, tell us.</p>
-              </div>
-            )}
-            {s.id === "train" && (
-              <div class="prose-pitch">
-                <p><code>config/soccer.ini</code> already turns on self-play against a pool of past checkpoints. Override any key from the command line:</p>
-<pre class="codeblock not-prose" tabindex="0"><span class="k">./puffer</span> train                                   <span class="c"># uses config/soccer.ini</span>
-<span class="k">./puffer</span> train <span class="s">--train.total_timesteps=2_000_000_000</span>
-<span class="k">./puffer</span> eval                                    <span class="c"># watch it; hold Shift+WASD to take red #1</span></pre>
-                <p>One agent controls the whole team: the policy maps <strong>{OBS} floats to {2 * N} discrete actions</strong>, steer and throttle for each of the {N} players. The full layout is in the <a href={href("/rules/#interface")}>rules</a>. A policy trained on the five-a-side default has the wrong input size, so train on the 11v11 build.</p>
-              </div>
-            )}
-            {s.id === "check" && (
-              <div class="prose-pitch">
-                <p>The house bots are today's baselines: nine scripted controllers that read the same state your policy does. Each <a href={href("/teams/zonal-v2/")}>team page</a> shows its controller source. In the <a href={href("/arena/")}>Arena</a> you can watch any two of them on the ladder's engine, and a seed taken from a replay reproduces that exact match. Watch your own policy locally with <code>./puffer eval</code>.</p>
-                <p>To check a house bot outside the browser, the same engine ships as one dependency-free file. It re-plays any rated match from its seed and prints the result and every event:</p>
-<p class="not-prose"><a class="btn btn-ghost h-9 text-xs" href={href("/source/run-match.mjs")} download>Download run-match.mjs</a></p>
-<pre class="codeblock not-prose" tabindex="0"><span class="k">node</span> run-match.mjs pufferfootball-11v11 bully zonal-v2 2639448644
-<span class="c"># Bully 2–1 Zonal v2  (pufferfootball-11v11, seed 2639448644, 1040 ticks)</span>
-<span class="c">#   0:10  goal  cyan (Zonal v2)</span>
-<span class="c">#   0:18  goal  red (Bully)</span>
-<span class="c">#   0:52  goal  red (Bully)</span></pre>
-                <p>That is rated match <a href={href("/replay/?board=pufferfootball-11v11&m=pf11-10-2455")}>pf11-10-2455</a>, re-played from its seed, with every goal on the same tick. Add <code>--json</code> for machine-readable output.</p>
-                <p>What to look for:</p>
-                <ul>
-                  <li>Losing to <strong>Swarm</strong> usually means the team isn't pushing the ball goalward. Check the sign of your ball-progress reward.</li>
-                  <li>Beating <strong>Striker</strong> but losing to <strong>Keeper + Striker</strong> means you need a finisher who can get past a goalkeeper.</li>
-                </ul>
-              </div>
-            )}
-            {s.id === "package" && (
-              <div class="prose-pitch">
-                <p><strong>Current upload format (v0).</strong> Upload a single JavaScript/ESM policy file (<code>.mjs</code> / <code>.js</code>) to run deterministic 11v11 matches immediately on the server — click <strong>Starter .mjs</strong> above for a working template. PufferLib <code>.bin</code> / PyTorch <code>.pt</code> / <code>.onnx</code> checkpoints are also accepted and queued for batch evaluation.</p>
-<pre class="codeblock not-prose" tabindex="0"><span class="c"># team.toml</span>
-name        = <span class="s">"Your Team"</span>
-authors     = [<span class="s">"you@lab"</span>]
-board       = <span class="s">"pufferfootball-11v11"</span>
-
-[policy]
-file        = <span class="s">"soccer_11v11.bin"</span>   <span class="c"># PufferLib checkpoint, or .onnx</span>
-obs_size    = {OBS}
-num_actions = {2 * N}                 <span class="c"># MultiDiscrete, 3 values each</span>
-recurrent   = true                 <span class="c"># state resets at kickoff</span>
-
-<span class="c"># optional</span>
-description = <span class="s">"PPO self-play, 2B steps, 4x256"</span>
-code        = <span class="s">"https://github.com/you/your-team"</span></pre>
-              </div>
-            )}
-            {s.id === "send" && (
-              <div class="prose-pitch">
-                <p>Use the direct upload form at the top of this page (or the <code class="font-mono">curl</code> one-liner from your training node). Your policy is validated, stored, and immediately available in the <a href={href("/compare/")}>Compare Studio</a> to play 1v1, 1-vs-field, or round-robin matches.</p>
-                <div class="not-prose mt-5 flex flex-wrap gap-3">
-                  <a href="#main" class="btn btn-primary">Jump to upload form ↑</a>
-                  <a href={href("/compare/")} class="btn btn-ghost">Compare policies →</a>
-                </div>
-              </div>
-            )}
-          </div>
-        </li>
-      ))}
-    </ol>
-
-    <aside class="flex flex-col gap-4 lg:sticky lg:top-20 lg:self-start">
-      <div class="card p-5 text-sm">
-        <p class="eyebrow">FAQ</p>
-        <details class="mt-3 border-b border-line pb-3">
-          <summary class="cursor-pointer font-semibold">Can I enter 2v2 or 5v5?</summary>
-          <p class="mt-2 text-muted">No. PufferFootball is rated 11v11 only, so an entry takes the {OBS}-float observation and controls all eleven players.</p>
-        </details>
-        <details class="mt-3 border-b border-line pb-3">
-          <summary class="cursor-pointer font-semibold">Are scripted policies allowed?</summary>
-          <p class="mt-2 text-muted">Yes, if they use only the observation. All nine house bots are scripted.</p>
-        </details>
-        <details class="mt-3 border-b border-line pb-3">
-          <summary class="cursor-pointer font-semibold">How do quadruped entries work?</summary>
-          <p class="mt-2 text-muted">They are checkpoints for the Isaac Sim 2v2 env: an MLP that maps the 78-float per-robot observation to 12 joint targets, in position or velocity control. They are rated by playing other checkpoints with the project's <code class="font-mono text-xs">eval_team.py</code>. See the <a class="underline" href={href("/quadruped/#ladder")}>quadruped ladder</a>.</p>
-        </details>
-        <details class="mt-3">
-          <summary class="cursor-pointer font-semibold">How often do ratings update?</summary>
-          <p class="mt-2 text-muted">The standings update after each rated evaluation. Unrated tests and simulated previews leave Elo unchanged.</p>
-        </details>
-      </div>
-    </aside>
-  </div>
-
   <script is:inline>
     (() => {
       const syncGuide = (track) => {
@@ -197,6 +73,7 @@ code        = <span class="s">"https://github.com/you/your-team"</span></pre>
           el.classList.toggle("hidden", el.getAttribute("data-guide-panel") !== track);
         });
       };
+      syncGuide(new URLSearchParams(location.search).get("track")==="quadruped"?"quadruped":"puffer-grf");
       window.addEventListener("openpitch:track", (e) => {
         if (e && e.detail) syncGuide(String(e.detail));
       });

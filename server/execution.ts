@@ -1,22 +1,7 @@
 import { createHmac } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
-import { db, DATA_DIR, PROJECT_ROOT, UPLOADS_DIR, getPolicy } from "./db";
+import { db, getPolicy } from "./db";
 import { getModalConfig, isModalConfigured } from "./modalClient";
 import type { ComparisonRow, PolicyRow } from "./types";
-
-// No network credentials or access to other uploads in the process running user JS.
-export function oceanWorker<T>(input: object, files: string[]): T {
-  const proc = spawnSync(process.execPath, [
-    "--permission", "--max-old-space-size=128",
-    ...files.map(file => "--allow-fs-read=" + join(UPLOADS_DIR, file)),
-    join(PROJECT_ROOT, "server/generated/ocean.mjs"),
-  ], { env: { DATA_DIR }, input: JSON.stringify(input), encoding: "utf8", timeout: 20000 });
-  if (proc.status !== 0) throw new Error("Ocean worker failed or exceeded the time limit");
-  const output = JSON.parse(proc.stdout);
-  if (output.error) throw new Error(output.error);
-  return output.value;
-}
 
 // Operators approve immutable file digests, never untrusted URLs or user-supplied IDs.
 export function approvedPolicy(sha: string) {

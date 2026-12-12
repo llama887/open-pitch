@@ -1,21 +1,11 @@
-import type { Mode, Track } from "../sim/env";
-import type { BoardId } from "../league/types";
-
 /** Edit these to rebrand. Every page reads from here. */
 export const SITE = {
   name: "Open Pitch",
-  tagline: "Open multi-agent soccer competition & policy arena",
+  tagline: "AI Soccer Challenge",
   description:
-    "Open multi-agent soccer competition: PufferFootball (Google Research Football 11v11 & PufferLib Ocean 2D) and Unitree Go2 quadruped soccer in Isaac Sim, with direct policy submission and live head-to-head comparisons.",
+    "Compete in Google Research Football 11v11 or Quadruped Go2 2v2. Submit checkpoints, compare policies and explore real match results.",
   repo: "https://github.com/llama887/puffer-football",
   grfRepo: "https://github.com/llama887/puffer-football",
-  /** Pinned to the upstream revision the browser port was taken from. */
-  envCommit: "a652979",
-  envSource: "https://github.com/PufferAI/PufferLib/blob/a652979e43645da638fe6666af8500cb8de3134f/ocean/soccer/soccer.h",
-  envConfig: "https://github.com/PufferAI/PufferLib/blob/41522529d537a532019ec308f68016a967d88154/config/soccer.ini",
-  pufferlib: "https://github.com/PufferAI/PufferLib",
-  submitUrl: "/submit/",
-  discussUrl: "",
 };
 
 /** The quadruped track: the Isaac Sim / Isaac Lab Go2 project. */
@@ -32,27 +22,7 @@ export const quadFile = (path: string) => (QUAD.branch ? `${QUAD.repo}/blob/${QU
 export const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 export const href = (p: string) => `${BASE}${p.startsWith("/") ? p : `/${p}`}`;
 
-export interface TrackMeta {
-  id: Track;
-  name: string;
-  short: string;
-  kicker: string;
-  summary: string;
-  status: string;
-  statusTone: "live" | "preview";
-}
-
-export const TRACKS: Record<Track, TrackMeta> = {
-  pufferfootball: {
-    id: "pufferfootball",
-    name: "PufferFootball",
-    short: "Puffer",
-    kicker: "2D · PufferLib Ocean · C · 11v11",
-    summary:
-      "Top-down soccer written in C on PufferLib Ocean, played with full sides: eleven a team. One policy steers all eleven with discrete steer and throttle; a match is first to 2 goals or 3000 ticks. Written in C for PufferLib's native trainer, with self-play built in.",
-    status: "Submissions open",
-    statusTone: "live",
-  },
+export const TRACKS = {
   quadruped: {
     id: "quadruped",
     name: "Quadruped Go2 2v2",
@@ -65,15 +35,8 @@ export const TRACKS: Record<Track, TrackMeta> = {
   },
 };
 
-/** PufferFootball is played 11v11 only. */
-export const MODES: Mode[] = ["11v11"];
-export const PF_MODE: Mode = "11v11";
-export const TRACK_IDS: Track[] = ["pufferfootball", "quadruped"];
-/** Tracks rated by the house-bot league (the quadruped ladder comes from eval_team.py results). */
-export const LEAGUE_TRACKS: Track[] = ["pufferfootball"];
-
 /** Single canonical track metadata shared across Home, Leaderboard, Compare, and Submit. */
-export type CompetitionTrackId = "puffer-ocean" | "puffer-grf" | "quadruped";
+export type CompetitionTrackId = "puffer-grf" | "quadruped";
 
 export const COMPETITION_TRACKS: Record<
   CompetitionTrackId,
@@ -89,17 +52,6 @@ export const COMPETITION_TRACKS: Record<
     conditions: { id: string; label: string }[];
   }
 > = {
-  "puffer-ocean": {
-    id: "puffer-ocean",
-    label: "Ocean 11v11",
-    fullName: "Ocean 2D 11v11",
-    family: "PufferFootball",
-    shortDesc: "Fast top-down 11v11 soccer from PufferLib Ocean — runs deterministically in-browser and on the server.",
-    engineNote: "207-float obs → 22 discrete actions (steer + throttle per player)",
-    accept: ".mjs,.js,.onnx,.pt,.bin",
-    defaultEpisodes: 16,
-    conditions: [{ id: "11v11", label: "Standard 11v11" }],
-  },
   "puffer-grf": {
     id: "puffer-grf",
     label: "GRF 11v11",
@@ -134,30 +86,4 @@ export const COMPETITION_TRACKS: Record<
   },
 };
 
-export const COMPETITION_TRACK_LIST: CompetitionTrackId[] = ["puffer-grf", "puffer-ocean", "quadruped"];
-
-export const boardId = (t: Track, m: Mode) => `${t}-${m}` as BoardId;
-export const boardHref = (t: Track, m: Mode) => (t === "quadruped" ? href("/quadruped/") : href(`/leaderboard/${t}/${m}/`));
-export const teamHref = (id: string, t?: Track, m?: Mode) =>
-  href(`/teams/${id}/`) + (t && m ? `?board=${t}-${m}` : "");
-export const replayHref = (board: BoardId, matchId: string) => href(`/replay/?board=${board}&m=${matchId}`);
-
-/** Fixed identity colour per bot (validated categorical order). Colour follows the entity everywhere. */
-export const BOT_SLOT: Record<string, number> = {
-  "zonal-v2": 1,
-  striker: 2,
-  "keeper-striker": 3,
-  zonal: 4,
-  swarm: 5,
-  wall: 6,
-  counter: 7,
-  bully: 8,
-  random: 0,
-};
-export const botColor = (id: string) => `var(--s${BOT_SLOT[id] ?? 0})`;
-
-export const fmtSigned = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "±0");
-export const fmtClock = (ticks: number, dt = 0.05) => {
-  const s = Math.floor(ticks * dt);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
+export const COMPETITION_TRACK_LIST: CompetitionTrackId[] = ["puffer-grf", "quadruped"];

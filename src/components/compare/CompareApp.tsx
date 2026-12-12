@@ -81,13 +81,11 @@ interface H2HResponse {
 
 const EPISODE_PRESETS: Record<CompetitionTrackId, number[]> = {
   "puffer-grf": [8, 16, 32],
-  "puffer-ocean": [12, 24, 48],
   quadruped: [8, 16, 32],
 };
 
 function runnerDisplayLabel(runner: string, modalMode?: string): string {
   if (modalMode === "simulated") return "Simulated preview";
-  if (runner === "local-ocean") return "Ocean engine";
   if (runner === "imported") return "Imported eval";
   if (runner === "isaac-lab") return "Isaac Lab";
   if (runner === "modal-grf") return "GRF · Modal";
@@ -205,7 +203,7 @@ export default function CompareApp() {
     const meta = COMPETITION_TRACKS[initialTrack];
     setTrack(initialTrack);
     setEpisodes(meta.defaultEpisodes);
-    setSelectedConditions(meta.id === "quadruped" ? ["field"] : meta.id === "puffer-grf" ? ["adr:difficulty:0.5"] : ["11v11"]);
+    setSelectedConditions(meta.id === "quadruped" ? ["field"] : ["adr:difficulty:0.5"]);
     if (qA) setPolicyA(qA);
     if (qB) setPolicyB(qB);
     if (qTab && ["run", "diff", "queue"].includes(qTab)) setTab(qTab);
@@ -285,7 +283,7 @@ export default function CompareApp() {
     setSwapSides(true);
     setPolicyA(""); setPolicyB("");
     setEpisodes(meta.defaultEpisodes);
-    setSelectedConditions(meta.id === "quadruped" ? ["field"] : meta.id === "puffer-grf" ? ["adr:difficulty:0.5"] : ["11v11"]);
+    setSelectedConditions(meta.id === "quadruped" ? ["field"] : ["adr:difficulty:0.5"]);
     setBanner(null);
   };
 
@@ -299,7 +297,7 @@ export default function CompareApp() {
     setSelectedMulti((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const runComparison = async (e?: React.FormEvent) => {
+  const runComparison = async (e?: React.SubmitEvent<HTMLFormElement>) => {
     e?.preventDefault();
     setBanner(null);
     setLaunching(true);
@@ -354,7 +352,7 @@ export default function CompareApp() {
     }
   };
 
-  const handleImportJson = async (e: React.FormEvent) => {
+  const handleImportJson = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!importFile) return;
     setImporting(true);
@@ -387,11 +385,10 @@ export default function CompareApp() {
   };
 
   const opponent = policies.find(p=>p.id===policyB);
-  const native = runMode==="pair" && track!=="puffer-ocean" && policies.some(p=>p.id===policyA && p.canRun) &&
+  const native = runMode==="pair" && policies.some(p=>p.id===policyA && p.canRun) &&
     (opponent?.policyFormat==="builtin-bot" || (opponent?.hasFile && opponent.validationStatus==="valid"));
-  const local = track==="puffer-ocean" && policies.length > 0 && policies.filter(p=>runMode==="pair" ? [policyA,policyB].includes(p.id) : runMode==="vs-field" || selectedMulti.includes(p.id)).every(p=>p.policyFormat==="ocean-house" || p.policyFormat==="ocean-js" && p.hasFile);
-  const evalChipGood = native || local;
-  const evalChipText = native && modalStatus?.reachable===false ? "Worker offline" : local ? "Ocean engine" : native ? (track==="quadruped" ? "Isaac Lab queue" : "GRF on Modal") : "Simulated preview";
+  const evalChipGood = native;
+  const evalChipText = native && modalStatus?.reachable===false ? "Worker offline" : native ? (track==="quadruped" ? "Isaac Lab queue" : "GRF on Modal") : "Simulated preview";
   const runTitle = runMode === "pair" ? "Head-to-head" : runMode === "vs-field" ? "One vs. field" : "Round-robin";
   const hasReplays = Boolean(h2h?.recentMatches?.some((m) => m.replayUrl));
 

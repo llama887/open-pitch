@@ -137,7 +137,7 @@ def _post_callback(callback_url: str | None, secret: str, payload: dict[str, Any
 def _inspect_checkpoint_file(path: Path, track: str, policy_format: str) -> dict[str, Any]:
     size_bytes = path.stat().st_size
     ext = path.suffix.lower()
-    if ext == ".onnx" or policy_format == "ocean-onnx":
+    if ext == ".onnx":
         import onnxruntime as ort
 
         sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])

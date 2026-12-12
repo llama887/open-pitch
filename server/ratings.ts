@@ -1,10 +1,8 @@
 import { fitBradleyTerry, percentile95, type Game } from "../src/league/rating";
-import { BOTS } from "../src/sim/bots";
 import { makeRng } from "../src/sim/dmath";
 import { getMatchesByTrack, getPolicies, getRatedMatchesByTrack } from "./db";
 import type { LiveLeaderboard, LiveStanding, MatchRow, PolicyRow, TrackId } from "./types";
 
-const OCEAN_FOUNDING_REF = new Set(BOTS.filter((b) => b.since === 1 && b.id !== "random").map((b) => b.id));
 
 interface ExpandedGame {
   a: number;
@@ -17,7 +15,6 @@ function expandMatchToGames(m: MatchRow, idxA: number, idxB: number): ExpandedGa
   const weight = Math.max(1, Math.round(m.weight || 1));
   const seedKey = m.seed != null ? `${Math.min(idxA, idxB)}-${Math.max(idxA, idxB)}-${m.seed}` : `${m.id}`;
 
-  // For single-match rows (Ocean 2D), weight = 1
   if (weight === 1) {
     return [{ a: idxA, b: idxB, s: m.score_a, seedKey }];
   }
@@ -123,11 +120,9 @@ export function computeLeaderboard(track: TrackId): LiveLeaderboard {
 
   let standings: LiveStanding[] = [];
   if (n >= 2 && allGames.length > 0) {
-    // Match build-league.ts anchoring: centre Ocean on round-1 founding bots except random (so Striker = 1596 identically)
     const nonRandomBaselines = participants
       .map((id, i) => ({ id, i, kind: policyMap.get(id)?.kind }))
       .filter((x) => {
-        if (track === "puffer-ocean") return OCEAN_FOUNDING_REF.has(x.id);
         return x.kind === "baseline" && x.id !== "random" && x.id !== "grf-random" && x.id !== "grf-idle";
       })
       .map((x) => x.i);

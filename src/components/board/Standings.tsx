@@ -5,7 +5,6 @@ import LiveLadderPanel from "./LiveLadderPanel";
 
 const guides = {
   "puffer-grf": ["Google Research Football", "11 players per side. The attacking policy plays a built-in bot or another checkpoint from a series of starting positions.", "Football source ↗", "https://github.com/llama887/puffer-football"],
-  "puffer-ocean": ["Ocean 2D", "11 players per side. First to two goals wins. If time runs out after 150 seconds, the team ahead wins.", "Open the arena →", "/arena/"],
   quadruped: ["Quadruped Go2", "Two robots per side. Tests include attacking, defending and whole-field starts in Isaac Sim at 50 Hz.", "Watch 3D replays →", "/quadruped/#replays"],
 };
 export default function Standings() {
@@ -20,7 +19,7 @@ export default function Standings() {
   return <>
     <Tracks track={track} onChange={id=>{location.hash=tracks[id].hash}} />
     <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
-      <LiveLadderPanel key={track} track={track} title="Rankings" fullTableHref={track==="puffer-ocean"?"/leaderboard/pufferfootball/11v11/":track==="quadruped"?"/quadruped/":undefined}/>
+      <LiveLadderPanel key={track} track={track} title="Rankings" fullTableHref={track==="quadruped"?"/quadruped/":undefined}/>
       <aside className="card self-start p-6 lg:sticky lg:top-24">
         <h2 className="h-display text-2xl">{name}</h2>
         <p className="my-3 text-sm text-muted leading-relaxed">{description}</p>

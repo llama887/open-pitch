@@ -7,13 +7,12 @@ import { cors } from "hono/cors";
 import { DATA_DIR, db, getComparison, getComparisons, getPolicies, getPolicy, PROJECT_ROOT, seedInitialData, UPLOADS_DIR } from "./db";
 import { importEvalJson } from "./importers";
 import { checkModalHealth, dispatchToModal, getModalConfig, isModalConfigured, pollModalCallStatus, validateCheckpointOnModal } from "./modalClient";
-import { canRunLocallyOcean, runLocalOceanComparison } from "./oceanRunner";
 import { computeHeadToHead, computeLeaderboard } from "./ratings";
 import { startSimulatedModalJob } from "./simEvaluator";
 import { TRACK_META, type ComparisonRow, type PolicyFormat, type PolicyRow, type TrackId } from "./types";
 
 import { restoreBenchmarks } from "./benchmarks";
-import { approvedPolicy, canRun, nativeError, oceanWorker, ownerProof, verifyNativeResult } from "./execution";
+import { approvedPolicy, canRun, nativeError, ownerProof, verifyNativeResult } from "./execution";
 
 seedInitialData();
 restoreBenchmarks();
@@ -23,7 +22,7 @@ const DIST_DIR = resolve(PROJECT_ROOT, "dist");
 
 app.use("/api/*", cors());
 
-const VALID_TRACKS = new Set<TrackId>(["puffer-grf", "puffer-ocean", "quadruped"]);
+const VALID_TRACKS = new Set<TrackId>(["puffer-grf", "quadruped"]);
 
 function isTrack(x: string): x is TrackId {
   return VALID_TRACKS.has(x as TrackId);
@@ -39,17 +38,6 @@ function slugify(str: string): string {
   );
 }
 
-function inferPolicyFormat(track: TrackId, fileName?: string | null, explicit?: string | null): PolicyFormat {
-  if (explicit && ["grf-pt", "ocean-house", "ocean-js", "ocean-onnx", "ocean-bin", "quad-pt", "builtin-bot"].includes(explicit)) {
-    return explicit as PolicyFormat;
-  }
-  const ext = fileName ? extname(fileName).toLowerCase() : "";
-  if (track === "quadruped") return "quad-pt";
-  if (track === "puffer-grf") return "grf-pt";
-  if (ext === ".js" || ext === ".mjs") return "ocean-js";
-  if (ext === ".onnx") return "ocean-onnx";
-  return "ocean-bin";
-}
 
 function getPublicBaseUrl(req: Request): string {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, "");
@@ -278,15 +266,8 @@ async function launchComparisonJob(opts: {
   const id = `cmp-${randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
 
-  const localOcean = canRunLocallyOcean(policyA, policyB);
-  const runner: ComparisonRow["runner"] = opts.native && track === "quadruped" ? "isaac-lab" : localOcean
-    ? "local-ocean"
-    : track === "puffer-grf"
-      ? "modal-grf"
-      : track === "quadruped"
-        ? "modal-quadruped"
-        : "modal-ocean";
 
+  const runner: ComparisonRow["runner"] = opts.native ? (track === "quadruped" ? "isaac-lab" : "modal-grf") : "preview";
   db.prepare(`
     INSERT INTO comparisons (
       id, batch_id, track, policy_a_id, policy_b_id, runner, status,
@@ -307,46 +288,6 @@ async function launchComparisonJob(opts: {
     now,
     now,
   );
-
-  const comp = getComparison(id)!;
-
-  if (localOcean) {
-    try {
-      const res = oceanWorker<ReturnType<typeof runLocalOceanComparison>>(
-        { policyA, policyB, episodes, seed, swapSides },
-        [policyA, policyB].flatMap(p=>p.file_path ? [p.file_path] : []),
-      );
-      persistComparisonCompletion(comp, {
-        winsA: res.winsA,
-        draws: res.draws,
-        winsB: res.winsB,
-        goalsA: res.goalsA,
-        goalsB: res.goalsB,
-        scoreA: res.scoreA,
-        episodes: res.episodes,
-        details: { runner: "local-ocean", matches: res.matches.slice(0, 40) },
-        logs: `Ran ${res.episodes} deterministic 11v11 Ocean matches (${res.winsA}W-${res.draws}D-${res.winsB}L, goals ${res.goalsA}-${res.goalsB}).`,
-        matches: res.matches.map((m) => ({
-          seed: m.seed,
-          condition: "11v11",
-          sideA: m.sideA,
-          goalsA: m.goalsA,
-          goalsB: m.goalsB,
-          scoreA: m.scoreA,
-          weight: 1,
-          ticks: m.ticks,
-          replayUrl: m.replayUrl,
-        })),
-      });
-    } catch (err) {
-      db.prepare("UPDATE comparisons SET status = 'failed', error = ?, completed_at = ? WHERE id = ?").run(
-        err instanceof Error ? err.message : String(err),
-        new Date().toISOString(),
-        id,
-      );
-    }
-    return getComparison(id)!;
-  }
 
   if (runner === "isaac-lab") {
     db.prepare("UPDATE comparisons SET status='queued',logs=? WHERE id=?").run(
@@ -444,11 +385,11 @@ app.get("/api/health", async (c) => {
         configured: false,
         reachable: false,
         mode: "simulated" as const,
-        status: { app: "open-pitch-blackbox-sim", workers: ["sim-modal-grf", "sim-modal-quadruped", "local-ocean"] },
+        status: { app: "open-pitch-blackbox-sim", workers: ["sim-modal-grf", "sim-modal-quadruped"] },
       };
-  const policyCount = (db.prepare("SELECT COUNT(*) as c FROM policies WHERE status = 'active'").get() as { c: number }).c;
-  const compCount = (db.prepare("SELECT COUNT(*) as c FROM comparisons").get() as { c: number }).c;
-  const matchCount = (db.prepare("SELECT COUNT(*) as c FROM matches").get() as { c: number }).c;
+  const policyCount = (db.prepare("SELECT COUNT(*) as c FROM policies WHERE track IN ('puffer-grf','quadruped') AND status = 'active'").get() as { c: number }).c;
+  const compCount = (db.prepare("SELECT COUNT(*) as c FROM comparisons WHERE track IN ('puffer-grf','quadruped')").get() as { c: number }).c;
+  const matchCount = (db.prepare("SELECT COUNT(*) as c FROM matches WHERE track IN ('puffer-grf','quadruped')").get() as { c: number }).c;
   return c.json({
     ok: true,
     service: "open-pitch-competition",
@@ -516,7 +457,6 @@ app.post("/api/policies", async (c) => {
   let controlArm: string | null = null;
   let policyFormatExplicit: string | null = null;
   let externalUrl: string | null = null;
-  let autoEval = false;
   let uploadedFile: File | null = null;
 
   if (contentType.includes("multipart/form-data")) {
@@ -530,7 +470,6 @@ app.post("/api/policies", async (c) => {
     controlArm = body.controlArm || body.control_arm ? String(body.controlArm || body.control_arm).trim() : null;
     policyFormatExplicit = body.policyFormat || body.policy_format ? String(body.policyFormat || body.policy_format).trim() : null;
     externalUrl = body.externalUrl || body.external_url ? String(body.externalUrl || body.external_url).trim() : null;
-    autoEval = String(body.autoEval || body.auto_eval || "").toLowerCase() === "true" || body.autoEval === "1";
     const maybeFile = body.file || body.checkpoint;
     if (maybeFile && typeof maybeFile === "object" && "arrayBuffer" in maybeFile) {
       uploadedFile = maybeFile as File;
@@ -546,11 +485,10 @@ app.post("/api/policies", async (c) => {
     controlArm = body.controlArm || body.control_arm ? String(body.controlArm || body.control_arm).trim() : null;
     policyFormatExplicit = body.policyFormat || body.policy_format ? String(body.policyFormat || body.policy_format).trim() : null;
     externalUrl = body.externalUrl || body.external_url ? String(body.externalUrl || body.external_url).trim() : null;
-    autoEval = Boolean(body.autoEval || body.auto_eval);
   }
 
   if (!isTrack(trackRaw)) {
-    return c.json({ error: "track must be one of: puffer-grf, puffer-ocean, quadruped" }, 400);
+    return c.json({ error: "track must be one of: puffer-grf or quadruped" }, 400);
   }
   if (!name || name.length < 2 || name.length > 80) {
     return c.json({ error: "Team / policy name must be 2–80 characters" }, 400);
@@ -608,22 +546,11 @@ app.post("/api/policies", async (c) => {
     fileSize = buf.length;
   }
 
-  const policyFormat = inferPolicyFormat(trackRaw, fileName || externalUrl);
+  const policyFormat: PolicyFormat = trackRaw === "quadruped" ? "quad-pt" : "grf-pt";
   if (policyFormatExplicit && policyFormat !== policyFormatExplicit)
     return c.json({ error: "Format must match the track and file type" }, 400);
-  let validationStatus: PolicyRow["validation_status"] = "pending";
-  let validationObj: any = { message: "Queued for validation" };
-
-  // Local immediate validation for Ocean JS policies
-  if (policyFormat === "ocean-js" && relFilePath) {
-    try {
-      validationObj = oceanWorker({check:join(UPLOADS_DIR, relFilePath)},[relFilePath]);
-      validationStatus = "valid";
-    } catch (err) {
-      validationStatus = "failed";
-      validationObj = { ok: false, message: err instanceof Error ? err.message : String(err) };
-    }
-  }
+  const validationStatus: PolicyRow["validation_status"] = "pending";
+  const validationObj: any = { message: "Queued for validation" };
 
   if (linked) {
     db.prepare(`UPDATE policies SET file_path=?, file_name=?, file_size=?, file_sha256=?, control_arm=?,
@@ -673,38 +600,7 @@ app.post("/api/policies", async (c) => {
     }
     policy = getPolicy(id)!;
   }
-
-  // Optional auto-placement matches against baselines
-  const spawnedComparisons: ComparisonRow[] = [];
-  if (autoEval && policy.validation_status === "valid" && policy.policy_format === "ocean-js") {
-    const batchId = `placement-${id}`;
-    const baselines = getPolicies(trackRaw).filter((p) => p.kind === "baseline" && p.id !== id);
-    const targets = baselines.filter((b) => ["zonal-v2", "striker", "keeper-striker", "bully"].includes(b.id));
-
-    for (const opp of targets) {
-      const cmp = await launchComparisonJob({
-        req: c.req.raw,
-        track: trackRaw,
-        policyA: policy,
-        policyB: opp,
-        episodes: trackRaw === "puffer-ocean" ? 12 : TRACK_META[trackRaw].defaultEpisodes,
-        seed: 2026,
-        swapSides: true,
-        conditions: TRACK_META[trackRaw].defaultConditions,
-        batchId,
-        rated: true,
-      });
-      spawnedComparisons.push(cmp);
-    }
-  }
-
-  return c.json(
-    {
-      policy: serializePolicy(policy),
-      comparisons: spawnedComparisons.map((cm) => serializeComparison(cm)),
-    },
-    201,
-  );
+  return c.json({ policy: serializePolicy(policy), comparisons: [] }, 201);
 });
 
 app.delete("/api/policies/:id", (c) => {
@@ -718,13 +614,13 @@ app.delete("/api/policies/:id", (c) => {
 });
 
 app.get("/api/leaderboard", (c) => {
-  const track = c.req.query("track") || "puffer-ocean";
+  const track = c.req.query("track") || "puffer-grf";
   if (!isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
   return c.json(computeLeaderboard(track));
 });
 
 app.get("/api/compare/head-to-head", (c) => {
-  const track = c.req.query("track") || "puffer-ocean";
+  const track = c.req.query("track") || "puffer-grf";
   const a = c.req.query("a") || "";
   const b = c.req.query("b") || "";
   if (!isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
@@ -764,15 +660,15 @@ app.get("/api/comparisons", async (c) => {
 app.post("/api/comparisons", async (c) => {
   const body: Record<string, any> = await c.req.json<Record<string, any>>().catch(() => ({}));
   const track = String(body.track || "");
-  if (!isTrack(track)) return c.json({ error: "track must be puffer-grf, puffer-ocean, or quadruped" }, 400);
+  if (!isTrack(track)) return c.json({ error: "track must be puffer-grf or quadruped" }, 400);
 
   const mode = String(body.mode || "pair"); // "pair" | "vs-field" | "round-robin"
   const episodes = Math.max(2, Math.min(1024, Number(body.episodes || TRACK_META[track].defaultEpisodes)));
   const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : Math.floor(Math.random() * 1_000_000);
   const swapSides = body.swapSides !== false;
-  const native = body.execution === "native" && track !== "puffer-ocean";
-  const rated = track === "puffer-ocean" && body.rated === true;
-  if (track !== "puffer-ocean" && !native && body.execution !== "preview")
+  const native = body.execution === "native";
+  const rated = false;
+  if (!native && body.execution !== "preview")
     return c.json({ error: "Choose native or preview execution explicitly." },400);
   if (!Number.isSafeInteger(episodes) || !Number.isSafeInteger(seed) || seed < 0 || seed > 2147480000)
     return c.json({error:"Invalid episode count or seed"},400);
@@ -995,5 +891,6 @@ app.get("*", (c) => {
 });
 
 const port = Number(process.env.PORT || 3000);
-console.log(`[open-pitch] listening on http://0.0.0.0:${port} (DATA_DIR=${DATA_DIR}, DIST=${DIST_DIR})`);
-serve({ fetch: app.fetch, port, hostname: "0.0.0.0" });
+serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, ({port: bound}) => {
+  console.log(`[open-pitch] listening on http://0.0.0.0:${bound} (DATA_DIR=${DATA_DIR}, DIST=${DIST_DIR})`);
+});

@@ -1,26 +1,17 @@
 ---
 import Base from "../layouts/Base.astro";
-import LiveMatch from "../components/sim/LiveMatch";
 import IsaacHighlights from "../components/isaac/IsaacHighlights";
 import isaac from "../data/isaac.json";
 import type { IsaacData } from "../league/isaacTypes";
 import HomeLadderCard from "../components/board/HomeLadderCard";
-import league from "../data/league.json";
-import type { LeagueData } from "../league/types";
-import { ROADMAP } from "../data/roadmap";
-import { COMPETITION_TRACK_LIST, PF_MODE, boardId, href, SITE } from "../lib/site";
+import { COMPETITION_TRACK_LIST } from "../lib/site";
 
-const data = league as unknown as LeagueData;
-const pf = data.boards[boardId("pufferfootball", PF_MODE)];
-const top = pf.standings.filter((s) => s.id !== "random").slice(0, 5).map((s) => s.id);
-const heroPairs: [string, string][] = [[top[0], top[1]], [top[2], top[0]], [top[1], top[3]], [top[4], top[2]], [top[3], top[0]]];
 const quad = isaac as unknown as IsaacData;
 // Reel: goals of watchable length from the recordings, most recent checkpoints first.
 const reel: [string, string][] = quad.recordings
   .flatMap((r) => r.episodes.filter((e) => e.winner && e.seconds >= 2.5 && e.seconds <= 9).map((e) => [r.id, e.key] as [string, string]))
   .slice(0, 6);
 
-const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: "Proposed" } as const;
 ---
 <Base active="home">
   <section class="sky">
@@ -32,7 +23,7 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
         <p class="lead">Build a team of AI agents and put them to the test in 11v11 football or 2v2 robot soccer.</p>
         <div class="actions">
           <a href="/submit/" class="btn btn-primary">Submit a policy <span aria-hidden="true">→</span></a>
-          <a href="/arena/" class="btn watch"><svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M4 2 18 10 4 18Z"/></svg>Watch a match</a>
+          <a href="/quadruped/#replays" class="btn watch"><svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M4 2 18 10 4 18Z"/></svg>Watch a match</a>
         </div>
       </div>
       <img src="/stadium.webp" width="1536" height="1024" fetchpriority="high" alt="Orange and blue robots play soccer on a floating pitch" />
@@ -44,23 +35,19 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
       <h2 class="h-display text-3xl sm:text-[2.55rem]">Competition tracks</h2>
       <a class="font-bold text-cyan hover:underline" href="/leaderboard/">All standings →</a>
     </div>
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-3">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-2">
       {COMPETITION_TRACK_LIST.map(track=><HomeLadderCard track={track} client:load />)}
     </div>
   </section>
   <section class="border-y border-line bg-bg-sunk" id="watch">
     <div class="container-x grid grid-cols-[minmax(0,1fr)] gap-8 py-14 lg:grid-cols-2">
       <div>
-        <p class="eyebrow">Ocean 2D · Live simulation</p>
-        <h2 class="h-display mt-2 mb-5 text-3xl">Watch the house bots</h2>
-        <LiveMatch client:visible mode={PF_MODE} pairings={heroPairs} controls={true} seedBase={2026} />
-      </div>
-      <div>
         <p class="eyebrow">Quadruped Go2 · Recorded in Isaac Sim</p>
         <h2 class="h-display mt-2 mb-5 text-3xl">Robot match highlights</h2>
-        <IsaacHighlights client:visible data={quad} reel={reel} />
+        <p class="max-w-md leading-relaxed text-muted">Two robots per side, 20 seconds on the clock. Watch how Go2 policies turn a loose ball into a goal, then replay the action from any angle.</p>
         <a class="mt-4 inline-block font-bold text-cyan" href="/quadruped/#replays">Browse all 3D replays →</a>
       </div>
+      <IsaacHighlights client:visible data={quad} reel={reel} />
     </div>
   </section>
   <section class="container-x py-14">
@@ -73,44 +60,6 @@ const statusLabel = { done: "Done", now: "In progress", next: "Next", proposed: 
       ].map(([n,title,description,cta,url])=><div class="border-l-4 border-accent pl-5 flex flex-col"><h3 class="h-display text-xl"><span class="mr-2 text-cyan">{n}</span>{title}</h3><p class="my-3 flex-1 text-muted">{description}</p><a class="font-bold hover:underline" href={url}>{cta} →</a></div>)}
     </div>
   </section>
-  <!-- Roadmap -->
-  <section id="roadmap" class="border-t border-line">
-    <div class="container-x grid gap-10 py-16 lg:grid-cols-[0.8fr_1.2fr]">
-      <div>
-        <p class="eyebrow">Roadmap</p>
-        <h2 class="h-display mt-2 text-4xl sm:text-5xl">Built in the open</h2>
-        <p class="mt-5 leading-relaxed text-muted">
-          Explore the milestones behind each track and the rules still up for discussion.
-        </p>
-        {SITE.discussUrl ? <a href={SITE.discussUrl} class="btn btn-ghost mt-6">Join the discussion ↗</a> : <a href={href("/rules/#open-questions")} class="btn btn-ghost mt-6">Read the open questions</a>}
-      </div>
-      <ol class="relative flex flex-col">
-        {ROADMAP.map((m, i) => (
-          <li class="relative flex gap-4 pb-7 last:pb-0">
-            {i < ROADMAP.length - 1 && <span class="absolute left-[11px] top-7 bottom-0 w-px bg-line" aria-hidden="true"></span>}
-            <span class={`relative mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border ${m.status === "done" ? "border-good bg-good/15 text-good" : m.status === "now" ? "border-accent bg-accent/15 text-accent-text" : "border-line-strong bg-surface text-subtle"}`} aria-hidden="true">
-              {m.status === "done" ? (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-              ) : m.status === "now" ? (
-                <span class="h-2 w-2 rounded-full bg-accent"></span>
-              ) : (
-                <span class="h-1.5 w-1.5 rounded-full bg-subtle"></span>
-              )}
-            </span>
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="font-semibold">{m.title}</h3>
-                {m.when && <span class="font-mono text-[0.68rem] text-subtle">{m.when}</span>}
-                <span class={`chip !h-5 !text-[0.65rem] ${m.status === "now" ? "!border-accent/40 !text-accent-text" : m.status === "done" ? "!text-good" : ""}`}>{statusLabel[m.status]}</span>
-              </div>
-              <p class="mt-1 text-sm leading-relaxed text-muted">{m.detail}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  </section>
-
 </Base>
 <style>
   .sky {background:linear-gradient(var(--sky) 8%,var(--sky-bottom));color:var(--sky-ink);position:relative;overflow:hidden;isolation:isolate}

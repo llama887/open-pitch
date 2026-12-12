@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import { AxeBuilder } from "@axe-core/playwright";
 const base = process.argv[2] ?? "http://localhost:4321";
-const routes = ["/", "/leaderboard/", "/leaderboard/pufferfootball/11v11/", "/quadruped/", "/teams/zonal-v2/", "/arena/", "/replay/?board=pufferfootball-11v11&m=pf11-10-2455", "/rules/", "/submit/"];
+const routes = ["/", "/leaderboard/", "/quadruped/", "/rules/", "/submit/", "/compare/"];
 const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 let total = 0;
 for (const theme of ["dark", "light"]) {

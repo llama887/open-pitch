@@ -1,11 +1,7 @@
-export type TrackId = "puffer-grf" | "puffer-ocean" | "quadruped";
+export type TrackId = "puffer-grf" | "quadruped";
 
 export type PolicyFormat =
   | "grf-pt"
-  | "ocean-house"
-  | "ocean-js"
-  | "ocean-onnx"
-  | "ocean-bin"
   | "quad-pt"
   | "builtin-bot";
 
@@ -37,7 +33,7 @@ export interface ComparisonRow {
   track: TrackId;
   policy_a_id: string;
   policy_b_id: string;
-  runner: "isaac-lab" | "local-ocean" | "modal-grf" | "modal-quadruped" | "modal-ocean" | "imported";
+  runner: "isaac-lab" | "modal-grf" | "preview" | "imported";
   status: "queued" | "running" | "completed" | "failed";
   modal_call_id: string | null;
   episodes: number;
@@ -144,16 +140,6 @@ export const TRACK_META: Record<
     acceptedExts: [".pt", ".pth", ".onnx"],
     runnerDefault: "modal-grf",
   },
-  "puffer-ocean": {
-    id: "puffer-ocean",
-    name: "PufferFootball (Ocean 2D 11v11)",
-    short: "Ocean 2D",
-    subtitle: "PufferLib Ocean soccer.h 11v11 — instant deterministic sim & browser replays",
-    defaultEpisodes: 20,
-    defaultConditions: ["11v11"],
-    acceptedExts: [".mjs", ".js", ".onnx", ".pt", ".bin"],
-    runnerDefault: "local-ocean",
-  },
   quadruped: {
     id: "quadruped",
     name: "Quadruped Soccer (Go2 2v2)",
@@ -162,6 +148,6 @@ export const TRACK_META: Record<
     defaultEpisodes: 256,
     defaultConditions: ["d0.25", "d0.5", "d1", "field"],
     acceptedExts: [".pt", ".pth"],
-    runnerDefault: "modal-quadruped",
+    runnerDefault: "isaac-lab",
   },
 };

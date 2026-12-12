@@ -6,14 +6,14 @@ import { SITE, href } from "../lib/site";
 interface Props {
   title?: string;
   description?: string;
-  active?: "home" | "leaderboard" | "compare" | "arena" | "rules" | "submit" | "teams" | "replay";
+  active?: "home" | "leaderboard" | "compare" | "replays" | "rules" | "submit";
 }
 const { title, description = SITE.description, active } = Astro.props;
 const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} — ${SITE.tagline}`;
 const nav = [
   { id: "leaderboard", label: "Standings", to: href("/leaderboard/") },
   { id: "compare", label: "Compare", to: href("/compare/") },
-  { id: "arena", label: "Arena", to: href("/arena/") },
+  { id: "replays", label: "Go2 replays", to: href("/quadruped/#replays") },
   { id: "rules", label: "Rules", to: href("/rules/") },
 
 ];
@@ -28,13 +28,11 @@ const nav = [
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content={href("/og.png")} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image" content={href("/stadium.webp")} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content={href("/og.png")} />
+    <meta name="twitter:image" content={href("/stadium.webp")} />
     <meta name="theme-color" content="#10263e" id="theme-color" />
     <link rel="icon" type="image/svg+xml" href={href("/favicon.svg?v=2")} />
     <script is:inline>
@@ -82,7 +80,7 @@ const nav = [
               {nav.map((n) => (
                 <a href={n.to} aria-current={active === n.id ? "page" : undefined} class="rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg aria-[current=page]:text-fg aria-[current=page]:bg-surface-2">{n.label}</a>
               ))}
-              <a href={SITE.repo} class="rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg">Env source ↗</a>
+              <a href={SITE.repo} class="rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg">GRF source ↗</a>
             </nav>
           </details>
         </div>
@@ -101,7 +99,7 @@ const nav = [
             <span class="h-display text-lg">{SITE.name}</span>
           </a>
           <p class="mt-3 text-sm leading-relaxed text-muted">
-            An open competition for multi-agent soccer. Train a team, compare policies and watch matches across three tracks.
+            An open competition for multi-agent soccer. Train a team, compare policies and watch matches across two tracks.
           </p>
         </div>
         <div class="grid grid-cols-2 gap-x-12 gap-y-2 text-sm">
@@ -110,13 +108,10 @@ const nav = [
           <a class="text-muted hover:text-fg" href={href("/leaderboard/")}>Leaderboard</a>
           <a class="text-muted hover:text-fg" href={SITE.grfRepo} rel="noopener">puffer-football ↗</a>
           <a class="text-muted hover:text-fg" href={href("/compare/")}>Compare policies</a>
-          <a class="text-muted hover:text-fg" href={SITE.envSource} rel="noopener">soccer.h ↗</a>
-          <a class="text-muted hover:text-fg" href={href("/arena/")}>Arena</a>
-          <a class="text-muted hover:text-fg" href={SITE.pufferlib} rel="noopener">PufferLib ↗</a>
-          <a class="text-muted hover:text-fg" href={href("/rules/")}>Rules &amp; fouls</a>
+          <a class="text-muted hover:text-fg" href={href("/quadruped/#replays")}>Go2 replays</a>
+          <a class="text-muted hover:text-fg" href={href("/rules/")}>Rules</a>
           <a class="text-muted hover:text-fg" href={href("/quadruped/")}>Quadruped Go2</a>
           <a class="text-muted hover:text-fg" href={href("/submit/")}>Submit a policy</a>
-          <a class="text-muted hover:text-fg" href={href("/#roadmap")}>Roadmap</a>
         </div>
       </div>
     </footer>
