@@ -200,15 +200,18 @@ export default function LiveLadderPanel({
                         <div className="text-xs text-subtle">{customAuthors.join(", ")}</div>
                       )}
                     </td>
-                    <td colSpan={3} className="align-middle text-right font-mono text-xs text-subtle">
+                    <td className="align-middle text-right font-mono text-xs text-subtle">
                       Unrated
                     </td>
+                    {/* Keep the same columns as rated rows when W–D–L and score are hidden. */}
+                    <td className="text-right text-subtle">—</td>
+                    <td className="text-right text-subtle">—</td>
                     <td className="align-middle text-right !pr-4 whitespace-nowrap">
                       <a
                         href={`/compare/?track=${track}&a=${encodeURIComponent(p.id)}`}
                         className="text-xs font-semibold text-muted hover:text-fg hover:underline"
                       >
-                        Evaluate →
+                        Compare →
                       </a>
                     </td>
                   </tr>
