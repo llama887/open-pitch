@@ -40,7 +40,7 @@ interface LiveBoard {
   unratedPolicies: Unrated[];
 }
 
-const DEFAULT_AUTHORS = new Set(["Open Pitch House Bot", "Built-in AI", "Google Research Football", "Imported", "Anonymous"]);
+const DEFAULT_AUTHORS = new Set(["Built-in AI", "Google Research Football", "Imported", "Anonymous"]);
 
 function splitPolicyName(raw: string): { main: string; sub?: string } {
   const m = raw.match(/^(.+?)\s*\((seed\d+)\s*·\s*(it\d+)\)$/i);
@@ -102,7 +102,7 @@ export default function LiveLadderPanel({
         </div>
         {fullTableHref && (
           <a href={fullTableHref} className="text-xs font-semibold text-muted hover:text-fg">
-            Full history &amp; replays →
+            Go2 spec &amp; replays →
           </a>
         )}
       </div>

@@ -31,12 +31,12 @@ import SubmitApp from "../components/submit/SubmitApp";
         <div class="card p-5">
           <span class="font-mono text-xs font-semibold text-accent-text">02 · VERIFY LOCALLY</span>
           <h3 class="h-display mt-1 text-2xl">attack_vs_defence.py</h3>
-          <p class="mt-2 text-sm text-muted">Check against built-in bots (<code class="font-mono text-xs">bot:easy</code>, <code class="font-mono text-xs">bot:medium</code>, <code class="font-mono text-xs">bot:hard</code>) or import the JSON directly on <a class="underline" href={href("/compare/?tab=queue")}>Compare → Queue &amp; import</a>.</p>
+          <p class="mt-2 text-sm text-muted">Check against built-in bots (<code class="font-mono text-xs">bot:easy</code>, <code class="font-mono text-xs">bot:medium</code>, <code class="font-mono text-xs">bot:hard</code>) or ask an operator to import results through <a class="underline" href={href("/compare/?tab=queue")}>Compare → Queue &amp; import</a>.</p>
         </div>
         <div class="card p-5">
           <span class="font-mono text-xs font-semibold text-accent-text">03 · UPLOAD</span>
           <h3 class="h-display mt-1 text-2xl">PyTorch .pt</h3>
-          <p class="mt-2 text-sm text-muted">Upload a <code class="font-mono text-xs">weights_only=True</code> safe checkpoint above (or via <code class="font-mono text-xs">curl</code>) to inspect tensor shapes and queue matches on Modal.</p>
+          <p class="mt-2 text-sm text-muted">Upload a <code class="font-mono text-xs">weights_only=True</code> safe checkpoint above (or via <code class="font-mono text-xs">curl</code>) for review. Approved models can play on Modal.</p>
         </div>
       </div>
     </div>
@@ -55,7 +55,7 @@ import SubmitApp from "../components/submit/SubmitApp";
         <div class="card p-5">
           <span class="font-mono text-xs font-semibold text-accent-text">02 · EVALUATE</span>
           <h3 class="h-display mt-1 text-2xl">5 ADR start scenes</h3>
-          <p class="mt-2 text-sm text-muted">Cross-play runs across <code class="font-mono text-xs">d1</code>, <code class="font-mono text-xs">field</code>, <code class="font-mono text-xs">def0.5</code>, <code class="font-mono text-xs">def1</code>, and <code class="font-mono text-xs">def2</code>. Both <code class="font-mono text-xs">eval_team.py</code> and <code class="font-mono text-xs">xplay_*.json</code> import directly on <a class="underline" href={href("/compare/?tab=queue")}>Compare</a>.</p>
+          <p class="mt-2 text-sm text-muted">Cross-play runs across <code class="font-mono text-xs">d1</code>, <code class="font-mono text-xs">field</code>, <code class="font-mono text-xs">def0.5</code>, <code class="font-mono text-xs">def1</code>, and <code class="font-mono text-xs">def2</code>. Both <code class="font-mono text-xs">eval_team.py</code> and <code class="font-mono text-xs">xplay_*.json</code> can be imported by an operator on <a class="underline" href={href("/compare/?tab=queue")}>Compare</a>.</p>
         </div>
         <div class="card p-5">
           <span class="font-mono text-xs font-semibold text-accent-text">03 · UPLOAD</span>

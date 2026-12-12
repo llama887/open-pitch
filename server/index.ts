@@ -12,7 +12,7 @@ import { startSimulatedModalJob } from "./simEvaluator";
 import { TRACK_META, type ComparisonRow, type PolicyFormat, type PolicyRow, type TrackId } from "./types";
 
 import { restoreBenchmarks } from "./benchmarks";
-import { approvedPolicy, canRun, nativeError, ownerProof, verifyNativeResult } from "./execution";
+import { approvedPolicy, canRun, hasRunCapacity, nativeError, ownerProof, verifyNativeResult } from "./execution";
 
 seedInitialData();
 restoreBenchmarks();
@@ -415,9 +415,10 @@ app.get("/api/tracks", (c) => {
 
 app.get("/api/policies", (c) => {
   const track = c.req.query("track");
-  if (track && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
+  if (track !== undefined && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
   const rows = getPolicies(track);
-  return c.json({ policies: rows.map(p => serializePolicy(p,c.req.raw)) });
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ policies: rows.map(p => serializePolicy(p,c.req.raw)), runCapacity: track ? hasRunCapacity(track) : undefined });
 });
 
 app.get("/api/policies/:id", (c) => {
@@ -630,13 +631,13 @@ app.get("/api/compare/head-to-head", (c) => {
 
 app.get("/api/comparisons", async (c) => {
   const track = c.req.query("track");
-  if (track && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
+  if (track !== undefined && !isTrack(track)) return c.json({ error: `Unknown track: ${track}` }, 400);
   const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") || 60)));
   const rows = getComparisons(track, limit);
 
   // Opportunistically poll any running live Modal jobs (skip local simulated jobs prefixed with sim-)
   for (const row of rows) {
-    if (row.status === "running" && row.modal_call_id && !row.modal_call_id.startsWith("sim-")) {
+    if (row.runner === "modal-grf" && row.status === "running" && row.modal_call_id && !row.modal_call_id.startsWith("sim-")) {
       const polled = await pollModalCallStatus(row.modal_call_id);
       if (polled.ok && polled.status === "completed" && polled.result) {
         try { persistComparisonCompletion(getComparison(row.id)!, polled.result); }
@@ -652,6 +653,12 @@ app.get("/api/comparisons", async (c) => {
   }
 
   const fresh = getComparisons(track, limit);
+  // Keep a bookmarked series available even after it leaves the recent results.
+  const series = c.req.query("series");
+  if (series && !fresh.some(row => row.id === series)) {
+    const saved = getComparison(series);
+    if (saved && saved.track === track) fresh.push(saved);
+  }
   const policies = getPolicies(track);
   const nameMap = new Map(policies.map((p) => [p.id, p.name]));
   return c.json({ comparisons: fresh.map((r) => serializeComparison(r, nameMap)) });

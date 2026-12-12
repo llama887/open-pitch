@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { db, getPolicy } from "./db";
 import { getModalConfig, isModalConfigured } from "./modalClient";
-import type { ComparisonRow, PolicyRow } from "./types";
+import type { ComparisonRow, PolicyRow, TrackId } from "./types";
 
 // Operators approve immutable file digests, never untrusted URLs or user-supplied IDs.
 export function approvedPolicy(sha: string) {
@@ -32,11 +32,14 @@ export function nativeError(req: Request, a: PolicyRow, b: PolicyRow, episodes: 
     return "Choose supported starting conditions.";
   if (episodes > 64 || episodes % (conditions.length * (swap && !bot ? 2 : 1)))
     return "Use at most 64 episodes, divided evenly across conditions and sides.";
+  if (!hasRunCapacity(a.track)) return "The operator’s evaluation quota for this track has been used.";
+}
+
+export function hasRunCapacity(track: TrackId) {
   const count = db.prepare(`SELECT COUNT(*) AS n FROM comparisons WHERE track = ?
-      AND runner IN ('modal-grf','isaac-lab') AND COALESCE(modal_call_id,'') NOT LIKE 'sim-%'`).get(a.track);
+      AND runner IN ('modal-grf','isaac-lab') AND COALESCE(modal_call_id,'') NOT LIKE 'sim-%'`).get(track);
   const limit = Number(process.env.OPEN_PITCH_RUN_LIMIT || 1);
-  if (!Number.isSafeInteger(limit) || limit > 100 || Number(count?.n) >= limit)
-    return "The operator’s evaluation quota for this track has been used.";
+  return Number.isSafeInteger(limit) && limit <= 100 && Number(count?.n) < limit;
 }
 
 // Reject synthetic, incomplete, mismatched and late results, including callback/poll races.

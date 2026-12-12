@@ -73,8 +73,14 @@ try {
       seed:2026,conditions:[i?"field":"adr:difficulty:0.5"],rated:true};
     assert.equal((await post("comparisons",job)).status,403);
     assert.equal((await post("comparisons",{...job,episodes:1024},session)).status,403);
+    const policies=async()=>await(await api("policies?track="+track)).json();
+    const previous=(await(await api("comparisons?track="+track+"&limit=1")).json()).comparisons[0];
+    assert.equal((await policies()).runCapacity,true);
     const res=await post("comparisons",job,session);
     const [cmp]=(await res.json()).comparisons;
+    assert.equal((await policies()).runCapacity,false);
+    const linked=await(await api("comparisons?track="+track+"&limit=1&series="+previous.id)).json();
+    assert.deepEqual(linked.comparisons.map(c=>c.id),[cmp.id,previous.id]);
     assert.equal(cmp.rated,false);
     assert.equal((await post("comparisons",job,session)).status,403);
     if (i) {

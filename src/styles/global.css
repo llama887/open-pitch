@@ -386,6 +386,14 @@ select { text-overflow:ellipsis; cursor:pointer; }
  .card {border-radius:16px}
 }
 
+@media(max-width:359px) {
+  .masthead .container-x {padding-inline:8px}
+  .masthead .wordmark {font-size:1.06rem}
+  .masthead .nav-submit {padding-inline:10px}
+  .masthead .ml-auto {gap:3px}
+  .field-head h1 {font-size:2rem}
+}
+
 .ladder .rank { display:inline-grid;place-items:center;height:30px;width:30px; border-radius:10px; font-weight:850;color:var(--fg-muted); }
 .ladder tr:nth-child(1) .rank { background:#ffde7b;color:#684300 }
 .ladder tr:nth-child(2) .rank { background:#dce5ef;color:#344861 }

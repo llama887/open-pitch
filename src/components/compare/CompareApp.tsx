@@ -106,6 +106,7 @@ export default function CompareApp() {
   const [tab, setTab] = useState<TabId>("run");
   const [runMode, setRunMode] = useState<RunMode>("pair");
 
+  const [runCapacity, setRunCapacity] = useState(true);
   const [policies, setPolicies] = useState<PolicyItem[]>([]);
   const [eloMap, setEloMap] = useState<Record<string, number>>({});
   const [comparisons, setComparisons] = useState<ComparisonItem[]>([]);
@@ -145,11 +146,12 @@ export default function CompareApp() {
       const [polRes, lbRes, cmpRes] = await Promise.all([
         fetch(`/api/policies?track=${t}`).then((r) => r.json()),
         fetch(`/api/leaderboard?track=${t}`).then((r) => r.json()),
-        fetch(`/api/comparisons?track=${t}&limit=50`).then((r) => r.json()),
+        fetch(`/api/comparisons?track=${t}&limit=50&series=${encodeURIComponent(new URLSearchParams(location.search).get("series") || "")}`).then((r) => r.json()),
       ]);
       if (seq !== loadSeqRef.current) return;
       const pols: PolicyItem[] = polRes.policies || [];
       setPolicies(pols);
+      setRunCapacity(polRes.runCapacity !== false);
       const map: Record<string, number> = {};
       for (const s of lbRes.standings || []) map[s.id] = s.elo;
       setEloMap(map);
@@ -262,8 +264,8 @@ export default function CompareApp() {
           failed > 0 && done === 0
             ? tracked[0]?.error || "Comparison failed"
             : anySim
-              ? `Completed ${done}/${tracked.length} preview series (unrated — official ladder unchanged).`
-              : `Completed ${done}/${tracked.length} series${failed ? `, ${failed} failed` : ""}.`,
+              ? `Completed ${done}/${tracked.length} preview series (unrated).`
+              : tracked.length === 1 ? "Series complete. Results saved." : `Completed ${done}/${tracked.length} series${failed ? `, ${failed} failed` : ""}.`,
       });
     }
   }, [comparisons, recentJobIds]);
@@ -299,6 +301,7 @@ export default function CompareApp() {
 
   const runComparison = async (e?: React.SubmitEvent<HTMLFormElement>) => {
     e?.preventDefault();
+    if (native && !runCapacity) return;
     setBanner(null);
     setLaunching(true);
     try {
@@ -481,7 +484,7 @@ export default function CompareApp() {
                           {job.details?.sha256 && <p className="font-mono">SHA-256 {Object.entries(job.details.sha256).map(([key,val])=>key.toUpperCase()+" "+String(val).slice(0,12)).join(" · ")}</p>}
                           {job.error && <p className="text-bad">{job.error}</p>}
                           {job.logs && (
-                            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface p-2 font-mono text-[0.68rem] text-muted">
+                            <pre className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface p-2 font-mono text-[0.68rem] text-muted">
                               {job.logs}
                             </pre>
                           )}
@@ -672,9 +675,10 @@ export default function CompareApp() {
 
                 {/* Primary CTA right above advanced options */}
                 <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                  <button type="submit" disabled={launching || (runMode==="pair" && policyA===policyB)} className="btn btn-primary h-11 px-6 disabled:opacity-60">
+                  <button type="submit" disabled={launching || (native && !runCapacity) || (runMode==="pair" && policyA===policyB)} className="btn btn-primary h-11 px-6 disabled:opacity-60">
                     {launching
                       ? "Starting…"
+                      : native && !runCapacity ? "Run limit reached"
                       : !evalChipGood
                         ? "Run preview"
                         : native && track==="quadruped" ? "Queue Isaac Lab match" : runMode === "pair"
@@ -687,9 +691,12 @@ export default function CompareApp() {
                     </button>
                   )}
                 </div>
+                {native && !runCapacity && (
+                  <p className="mt-2 text-xs text-muted">This track has used its evaluation allowance. You can still browse saved results.</p>
+                )}
                 {!evalChipGood && (
                   <p className="mt-2 text-xs text-subtle">
-                    This preview generates scores without loading weights. For real runs, upload approved checkpoints or visit{" "}
+                    Previews simulate scores without loading weights. Native runs require approved weights and available compute. See{" "}
                     <button type="button" onClick={() => setTab("queue")} className="underline hover:text-fg">
                       Queue &amp; import
                     </button>
