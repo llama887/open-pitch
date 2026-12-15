@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
+import showcases from "./showcases/index.json";
 import archive from "./benchmarks.json";
 import { getComparison } from "./db";
 import { importEvalJson } from "./importers";
 
 // The 45 published series from Dec 11. Preserve IDs and times across empty-volume deployments.
-// Only aggregate results live in the repo. Uploading a checkpoint never creates a rated match.
+// The benchmark archive contains aggregate results only.
 export function restoreBenchmarks() {
   for (const series of archive) {
     if (getComparison(series.id)) continue;
@@ -18,5 +20,12 @@ export function restoreBenchmarks() {
       ]));
       importEvalJson({ blue: b, checkpoints: { [a]: { modes: { sampled } } } }, options);
     }
+  }
+
+  // Fresh, independent exhibition series. Never attach them to December's rated results.
+  for (const series of showcases) {
+    if (getComparison(series.id)) continue;
+    const replay = readFileSync(new URL(`./showcases/${series.id}.bin`, import.meta.url)).toString("base64");
+    importEvalJson({ summary: series.summary, replay }, { archive: series, showcaseSeed: series.seed });
   }
 }

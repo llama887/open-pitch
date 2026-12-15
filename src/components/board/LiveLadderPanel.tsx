@@ -37,6 +37,7 @@ interface LiveBoard {
   totalMatches: number;
   totalEpisodes: number;
   standings: Standing[];
+  replayByPolicy?: Record<string, string>;
   unratedPolicies: Unrated[];
 }
 
@@ -177,6 +178,10 @@ export default function LiveLadderPanel({
                       >
                         Compare →
                       </a>
+                      {board.replayByPolicy?.[s.id] && (
+                        <a className="block py-1 text-xs font-bold text-cyan hover:underline"
+                          aria-label={`Watch ${s.name} replay`} href={board.replayByPolicy[s.id]}>▶ Replay</a>
+                      )}
                     </td>
                   </tr>
                 );
@@ -213,6 +218,10 @@ export default function LiveLadderPanel({
                       >
                         Compare →
                       </a>
+                      {board.replayByPolicy?.[p.id] && (
+                        <a className="block py-1 text-xs font-bold text-cyan hover:underline"
+                          aria-label={`Watch ${p.name} replay`} href={board.replayByPolicy[p.id]}>▶ Replay</a>
+                      )}
                     </td>
                   </tr>
                 );

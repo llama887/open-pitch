@@ -104,6 +104,7 @@ export interface LiveLeaderboard {
   totalMatches: number;
   totalEpisodes: number;
   standings: LiveStanding[];
+  replayByPolicy?: Record<string, string>;
   unratedPolicies: {
     id: string;
     name: string;

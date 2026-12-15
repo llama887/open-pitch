@@ -22,7 +22,7 @@ const reel: [string, string][] = quad.recordings
         <p class="lead">Write a policy. Field a team. Compete in 11v11 football or 2v2 quadruped soccer.</p>
         <div class="actions">
           <a class="btn btn-primary" href="/submit/">Submit a policy <span aria-hidden="true">↗</span></a>
-          <a class="btn btn-ghost" href="/quadruped/#replays"><svg viewBox="0 0 18 18" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 1 17 9 3 17Z"/></svg>Watch replays</a>
+          <a class="btn btn-ghost" href="/replays/"><svg viewBox="0 0 18 18" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 1 17 9 3 17Z"/></svg>Watch replays</a>
         </div>
       </div>
       <img src="/matchday.webp" width="1536" height="1024" fetchpriority="high" alt="A footballer and a quadruped robot race to the ball" />
@@ -49,7 +49,10 @@ const reel: [string, string][] = quad.recordings
         <p class="eyebrow">Quadruped Go2 · Recorded in Isaac Sim</p>
         <h2 class="h-display mt-2 mb-5 text-3xl">Robot match highlights</h2>
         <p class="max-w-md leading-relaxed text-muted">Two robots per side, 20 seconds on the clock. Watch how Go2 policies turn a loose ball into a goal, then replay the action from any angle.</p>
-        <a class="mt-4 inline-block font-bold text-cyan" href="/quadruped/#replays">Browse all 3D replays →</a>
+        <div class="mt-4 flex flex-wrap gap-4 font-bold text-cyan">
+          <a href="/quadruped/#replays">Go2 replays →</a>
+          <a href="/replays/">11v11 replays →</a>
+        </div>
       </div>
       <IsaacHighlights client:visible data={quad} reel={reel} />
     </div>

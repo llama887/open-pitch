@@ -85,6 +85,12 @@ CREATE TABLE IF NOT EXISTS matches (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS grf_replays (
+  match_id TEXT PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+  data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 150000)
+);
+
+CREATE INDEX IF NOT EXISTS idx_matches_comparison ON matches(comparison_id);
 CREATE INDEX IF NOT EXISTS idx_policies_track ON policies(track, status);
 CREATE INDEX IF NOT EXISTS idx_comparisons_track ON comparisons(track, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_matches_track ON matches(track, created_at DESC);

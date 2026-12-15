@@ -1,0 +1,54 @@
+[
+  {
+    "id": "showcase-10258c4375c5",
+    "createdAt": "2026-12-15T03:27:46.192748+00:00",
+    "seed": 2026,
+    "summary": {
+      "checkpoint": "race-ent s0 (it140k)",
+      "defence": "bot:hard",
+      "scene": "adr:difficulty:0.5",
+      "episodes": 2,
+      "scored": 0.5,
+      "conceded": 0.0
+    }
+  },
+  {
+    "id": "showcase-d7982634f597",
+    "createdAt": "2026-12-15T03:28:00.133373+00:00",
+    "seed": 2026,
+    "summary": {
+      "checkpoint": "race-ent s1 (it140k)",
+      "defence": "bot:medium",
+      "scene": "adr:difficulty:0.5",
+      "episodes": 2,
+      "scored": 1.0,
+      "conceded": 0.0
+    }
+  },
+  {
+    "id": "showcase-24089dc078a9",
+    "createdAt": "2026-12-15T03:28:13.300809+00:00",
+    "seed": 2026,
+    "summary": {
+      "checkpoint": "race-ent s0 (it140k)",
+      "defence": "race-ent s1 (it140k)",
+      "scene": "adr:difficulty:1.0",
+      "episodes": 2,
+      "scored": 0.5,
+      "conceded": 0.0
+    }
+  },
+  {
+    "id": "showcase-e5ea73f87617",
+    "createdAt": "2026-12-15T03:36:26.863188+00:00",
+    "seed": 2027,
+    "summary": {
+      "checkpoint": "v3-klfloor s1 (it24.6k)",
+      "defence": "bot:easy",
+      "scene": "adr:difficulty:0.5",
+      "episodes": 2,
+      "scored": 0.5,
+      "conceded": 0.0
+    }
+  }
+]

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { db } from "./db";
+import { saveGrfReplay } from "./grfReplays";
 import type { TrackId } from "./types";
 
 function slugify(input: string): string {
@@ -59,7 +60,7 @@ function ensurePolicy(opts: {
 
 export function importEvalJson(
   payload: any,
-  opts?: { archive?: { id: string; createdAt: string }; trackHint?: TrackId; policyAName?: string; policyBName?: string; controlArm?: string },
+  opts?: { showcaseSeed?: number; archive?: { id: string; createdAt: string }; trackHint?: TrackId; policyAName?: string; policyBName?: string; controlArm?: string },
 ): { comparisonId: string; track: TrackId; policyA: string; policyB: string; episodes: number; summary: string } {
   const now = opts?.archive?.createdAt ?? new Date().toISOString();
   const comparisonId = opts?.archive?.id ?? `cmp-imp-${randomUUID().slice(0, 8)}`;
@@ -193,6 +194,7 @@ export function importEvalJson(
     const draws = Math.max(0, ep - scored - conceded);
     const scoreA = +((scored + 0.5 * draws) / Math.max(1, ep)).toFixed(4);
     const cond = String(s.scene || "adr:full");
+    const seed = opts?.showcaseSeed ?? null;
 
     db.exec("BEGIN");
     try {
@@ -200,20 +202,22 @@ export function importEvalJson(
         INSERT INTO matches (
           id, comparison_id, track, policy_a_id, policy_b_id, seed, condition,
           goals_a, goals_b, score_a, weight, ticks, replay_url, created_at
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?)
-      `).run(`${comparisonId}-0`, comparisonId, track, atkId, defId, cond, scored, conceded, scoreA, ep, now);
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
+      `).run(`${comparisonId}-0`, comparisonId, track, atkId, defId, seed, cond, scored, conceded, scoreA, ep, now);
+      saveGrfReplay(`${comparisonId}-0`, payload.replay);
 
       db.prepare(`
         INSERT INTO comparisons (
           id, track, policy_a_id, policy_b_id, runner, status, episodes, seed, swap_sides,
           wins_a, draws, wins_b, goals_a, goals_b, score_a, details_json, rated, created_at, started_at, completed_at
-        ) VALUES (?, ?, ?, ?, 'imported', 'completed', ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, 'imported', 'completed', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         comparisonId,
         track,
         atkId,
         defId,
         ep,
+        seed ?? 0,
         scored,
         draws,
         conceded,
@@ -221,6 +225,7 @@ export function importEvalJson(
         conceded,
         scoreA,
         JSON.stringify({ source: "attack_vs_defence.py", summary: s }),
+        opts?.showcaseSeed != null ? 0 : 1,
         now,
         now,
         now,

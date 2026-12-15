@@ -1,4 +1,5 @@
 import { fitBradleyTerry, percentile95, type Game } from "../src/league/rating";
+import { grfClips } from "./grfReplays";
 import { makeRng } from "../src/sim/dmath";
 import { getMatchesByTrack, getPolicies, getRatedMatchesByTrack } from "./db";
 import type { LiveLeaderboard, LiveStanding, MatchRow, PolicyRow, TrackId } from "./types";
@@ -227,8 +228,17 @@ export function computeLeaderboard(track: TrackId): LiveLeaderboard {
       };
     });
 
+  const replayByPolicy: Record<string, string> = {};
+  if (track === "puffer-grf") {
+    for (const clip of grfClips()) {
+      replayByPolicy[clip.attackerId] ??= clip.replayUrl;
+      replayByPolicy[clip.defenderId] ??= clip.replayUrl;
+    }
+  }
+
   return {
     track,
+    replayByPolicy,
     updatedAt: new Date().toISOString(),
     totalMatches: matches.length,
     totalEpisodes,
@@ -253,6 +263,7 @@ export function computeHeadToHead(track: TrackId, policyAId: string, policyBId: 
       (m.policy_a_id === policyAId && m.policy_b_id === policyBId) ||
       (m.policy_a_id === policyBId && m.policy_b_id === policyAId),
   );
+  const ratedIds = new Set(ratedMatches.map(m => m.id));
   const matches = ratedMatches.length > 0 ? ratedMatches : allPairMatches;
   const previewOnly = ratedMatches.length === 0 && allPairMatches.length > 0;
 
@@ -328,11 +339,13 @@ export function computeHeadToHead(track: TrackId, policyAId: string, policyBId: 
       draws: v.draws,
       winsB: v.winsB,
     })),
-    recentMatches: matches.slice(0, 40).map((m) => {
+    // Preserve the rated breakdown above while listing watchable trials separately.
+    recentMatches: allPairMatches.filter(m => previewOnly || ratedIds.has(m.id) || m.replay_url).slice(0, 40).map((m) => {
       const aIsRed = m.policy_a_id === policyAId;
       return {
         id: m.id,
         comparisonId: m.comparison_id,
+        rated: ratedIds.has(m.id),
         seed: m.seed,
         condition: m.condition,
         sideA: aIsRed ? "red" : "blue",

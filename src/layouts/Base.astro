@@ -13,7 +13,7 @@ const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} — ${SITE.
 const nav = [
   { id: "leaderboard", label: "Standings", to: href("/leaderboard/") },
   { id: "compare", label: "Compare", to: href("/compare/") },
-  { id: "replays", label: "Replays", to: href("/quadruped/#replays") },
+  { id: "replays", label: "Replays", to: href("/replays/") },
   { id: "rules", label: "Rules", to: href("/rules/") },
 
 ];
@@ -108,7 +108,7 @@ const nav = [
           <a class="text-muted hover:text-fg" href={href("/leaderboard/")}>Leaderboard</a>
           <a class="text-muted hover:text-fg" href={SITE.grfRepo} rel="noopener">puffer-football ↗</a>
           <a class="text-muted hover:text-fg" href={href("/compare/")}>Compare policies</a>
-          <a class="text-muted hover:text-fg" href={href("/quadruped/#replays")}>Go2 replays</a>
+          <a class="text-muted hover:text-fg" href={href("/replays/")}>Match replays</a>
           <a class="text-muted hover:text-fg" href={href("/rules/")}>Rules</a>
           <a class="text-muted hover:text-fg" href={href("/quadruped/")}>Quadruped Go2</a>
           <a class="text-muted hover:text-fg" href={href("/submit/")}>Submit a policy</a>

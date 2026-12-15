@@ -3,6 +3,7 @@ import { strict as assert } from "node:assert";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -55,6 +56,26 @@ try {
   base = "http://127.0.0.1:"+banner.toString().match(/0\.0\.0\.0:(\d+)/)[1];
   assert.equal(await board("puffer-grf"),480);
   assert.equal(await board("quadruped"),38400);
+  const grfBoard = async () => (await api("leaderboard?track=puffer-grf")).json();
+  const original = await grfBoard();
+  const clips = async () => (await (await api("replays/grf")).json()).clips;
+  const initial = await clips();
+  assert.equal(initial.length,4);
+  assert.ok(initial.every(clip => !clip.rated && clip.id.startsWith("showcase-")));
+  assert.equal(original.replayByPolicy[ids[0]],initial[0].replayUrl);
+  const file = await api("replays/grf/"+initial[0].id+".bin");
+  assert.equal(file.headers.get("content-encoding"),"gzip");
+  const frames = Buffer.from(await file.arrayBuffer());
+  assert.equal(frames.toString("ascii",0,4),"GRF1");
+  assert.equal(frames.length,8 + 100*(initial[0].ticks+1));
+  assert.equal(frames.readUInt16LE(4),initial[0].ticks+1);
+  assert.equal(frames[6],10);
+  assert.equal((await api("replays/grf/missing.bin")).status,404);
+  const pair = async () => (await api("compare/head-to-head?track=puffer-grf&a="+ids[0]+"&b=grf-bot-hard")).json();
+  const before = await pair();
+  assert.equal(before.direct.episodes,64);
+  assert.equal(before.recentMatches.find(m => !m.rated).replayUrl,initial[0].replayUrl);
+  assert.ok(before.recentMatches.filter(m => m.rated).every(m => !m.replayUrl));
   assert.equal((await api("leaderboard?track=puffer-ocean")).status,400);
   assert.deepEqual((await(await api("tracks")).json()).tracks.map(t=>t.id).sort(),["puffer-grf","quadruped"]);
   assert.equal((await post("webhooks/modal",{})).status,401);
@@ -110,6 +131,7 @@ try {
   }
   assert.equal(dispatches,0);
   const session={cookie:cookies.join("; ")};
+  const preRunStandings = (await grfBoard()).standings;
   for (const i of [0,1]) {
     const track=i?"quadruped":"puffer-grf";
     const job={track,policyAId:ids[i],policyBId:i?ids[2]:"grf-bot-hard",execution:"native",episodes:8,
@@ -134,19 +156,46 @@ try {
       assert.equal((await post(claim,{},headers)).status,409);
     }
     const result={winsA:4,winsB:2,draws:2,episodes:8,scoreA:0.625,details:{runner:cmp.runner,sha256:{a:sha(ids[i]),b:sha(ids[2])}}};
+    if (!i) {
+      const match = {seed:2026, condition:"adr:difficulty:0.5", weight:2, goalsA:1, goalsB:0, scoreA:0.75,
+        replay:gzipSync(frames).toString("base64"),replayUrl:"https://invalid.example/"};
+      result.matches = [match, {...match,sideA:"blue",goalsB:1,scoreA:0.5}, {...match,goalsB:1,scoreA:0.5}, match];
+    }
     const callback=()=>post("webhooks/modal",{job_id:cmp.id,status:"completed",result},headers);
     result.details.simulated=true;
     assert.equal((await callback()).status,422);
     delete result.details.simulated;
     assert.equal((await callback()).status,200);
     assert.equal((await callback()).status,409);
-    assert.equal((await(await api("comparisons/"+cmp.id)).json()).status,"completed");
+    const saved = await(await api("comparisons/"+cmp.id)).json();
+    assert.equal(saved.status,"completed");
+    if (!i) {
+      assert.deepEqual(saved.replayUrls,[0,1].map(n=>"/replays/?match="+cmp.id+"-m"+n));
+      assert.ok(!JSON.stringify(saved).includes(result.matches[0].replay));
+      const published = (await clips()).filter(clip => clip.id.startsWith(cmp.id));
+      assert.equal(published.length,2);
+      assert.equal(published[1].attackerId,"grf-bot-hard");
+      const recorded = await api("replays/grf/"+cmp.id+"-m0.bin");
+      assert.deepEqual(Buffer.from(await recorded.arrayBuffer()),frames);
+      assert.deepEqual((await pair()).direct,before.direct);
+      assert.deepEqual((await grfBoard()).standings,preRunStandings);
+      assert.equal((await grfBoard()).replayByPolicy[ids[0]],saved.replayUrls[0]);
+    }
     assert.equal(await board(track),i?38400:480);
   }
   assert.equal(dispatches,1);
+  // Malformed, oversized and excessively expanding optional data cannot create a public replay.
+  const n = (await clips()).length;
+  for (const replay of ["garbage", "a".repeat(200001), gzipSync(Buffer.alloc(160000)).toString("base64"),
+      gzipSync(frames.subarray(0,frames.length-1)).toString("base64")]) {
+    const imported = await post("comparisons/import",{summary:{checkpoint:"test",defence:"bot:easy",
+      episodes:1,scored:0,conceded:0},replay},{"x-admin-key":auth});
+    assert.equal(imported.status,201);
+    assert.equal((await clips()).length,n);
+  }
   assert.equal((await post("policies",{track:"puffer-ocean"})).status,400);
   assert.equal((await post("comparisons",{track:"puffer-ocean"})).status,400);
-  console.log("PASS: two ladders, private uploads, function checks, validation quotas, deduplication, dispatch limits, claims, callbacks, retired track rejection and unrated persistence.");
+  console.log("PASS: two ladders, private uploads, function checks, validation quotas, deduplication, dispatch limits, claims, callbacks, retired track rejection, unrated persistence, GRF replay validation, limits and rating isolation.");
 } finally {
   worker.close();
   const exited=once(server,"exit");
