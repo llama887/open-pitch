@@ -12,6 +12,13 @@ def main():
     sys.path.insert(0, str(ENGINE))
     import numpy as np
     from gfootball.env import defence, kick_hold, puffer_policy
+    if sys.argv[1:2] == ["--replay"]:
+        from gfootball.env import episode_outcome
+        from grf_replay import record_first_episode
+        path = Path(sys.argv[2])
+        del sys.argv[1:3]
+        episode_outcome.EpisodeOutcome = record_first_episode(episode_outcome.EpisodeOutcome, path)
+
     original = defence.Defence
     snapshot_layout = puffer_policy.snapshot_action_layout
     memory_window = puffer_policy.snapshot_memory_window

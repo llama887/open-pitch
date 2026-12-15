@@ -23,6 +23,7 @@ interface PolicyItem {
 interface ComparisonItem {
   id: string;
   batchId: string | null;
+  replayUrls?: string[];
   track: CompetitionTrackId;
   policyAId: string;
   policyBId: string;
@@ -54,6 +55,7 @@ interface H2HResponse {
   policyB: any;
   eloDiff: number | null;
   expectedWinProb: number | null;
+  previewOnly: boolean;
   direct: {
     matchRows: number;
     episodes: number;
@@ -76,6 +78,7 @@ interface H2HResponse {
     weight: number;
     ticks: number | null;
     replayUrl: string | null;
+    rated: boolean;
     createdAt: string;
   }[];
 }
@@ -91,6 +94,14 @@ function runnerDisplayLabel(runner: string, modalMode?: string): string {
   if (runner === "isaac-lab") return "Isaac Lab";
   if (runner === "modal-grf") return "GRF · Modal";
   return "Preview runner";
+}
+
+function ReplayLinks({ series }: { series: ComparisonItem }) {
+  return series.replayUrls?.map((url, i, urls) => (
+    <a key={url} href={url} className="inline-block mr-2 py-1 text-xs font-bold text-cyan hover:underline">
+      ▶ Replay{urls.length > 1 ? " " + (i + 1) : ""}
+    </a>
+  ));
 }
 
 function prettyCondition(cond: string): string {
@@ -482,6 +493,7 @@ export default function CompareApp() {
                             </div>
                           )}
                           <p className="my-2 font-bold">{job.modalCallId?.startsWith("sim-") ? "Simulated preview" : runnerDisplayLabel(job.runner)} · {job.rated?"Rated":"Unrated"} · {job.episodes} episodes · {job.id}</p>
+                          <ReplayLinks series={job}/>
                           {job.details?.sha256 && <p className="font-mono">SHA-256 {Object.entries(job.details.sha256).map(([key,val])=>key.toUpperCase()+" "+String(val).slice(0,12)).join(" · ")}</p>}
                           {job.error && <p className="text-bad">{job.error}</p>}
                           {job.logs && (
@@ -825,6 +837,7 @@ export default function CompareApp() {
                         >
                           View head-to-head →
                         </button>
+                        <ReplayLinks series={c}/>
                         <a href={`?track=${track}&a=${c.policyAId}&b=${c.policyBId}&series=${c.id}`}>{isPreview ? "Preview" : runnerDisplayLabel(c.runner)} · Details ↗</a>
                       </div>
                     </li>
@@ -914,7 +927,7 @@ export default function CompareApp() {
                 </div>
 
                 <div className="card flex min-w-0 flex-col justify-center p-5 text-center">
-                  <p className="eyebrow">All head-to-head meetings</p>
+                  <p className="eyebrow">{h2h.previewOnly ? "Unrated" : "Rated"} head-to-head meetings</p>
                   {h2h.direct.episodes > 0 ? (
                     <>
                       <p className="mt-1 font-mono text-2xl font-bold tabular">
@@ -1016,7 +1029,9 @@ export default function CompareApp() {
                     <tbody>
                       {h2h.recentMatches.slice(0, 20).map((m) => (
                         <tr key={m.id}>
-                          <td className="!pl-4 align-middle font-mono">{m.condition ? prettyCondition(m.condition) : "—"}</td>
+                          <td className="!pl-4 align-middle font-mono">{m.condition ? prettyCondition(m.condition) : "—"}
+                            {!m.rated && <span className="ml-2 chip">Unrated</span>}
+                          </td>
                           <td className="align-middle font-mono uppercase">{m.sideA}</td>
                           <td className="align-middle text-right font-mono font-semibold tabular">
                             {m.goalsA} – {m.goalsB}
@@ -1105,6 +1120,7 @@ export default function CompareApp() {
                         <div className="font-semibold text-fg">
                           {c.policyAName} <span className="text-subtle">vs</span> {c.policyBName}
                         </div>
+                        <ReplayLinks series={c}/>
                         {c.error && <div className="mt-1 font-mono text-[0.7rem] text-bad">{c.error}</div>}
                         {c.logs && !c.error && <div className="mt-1 font-mono text-[0.7rem] text-subtle">{c.logs.split("\n").slice(-1)[0]}</div>}
                       </td>

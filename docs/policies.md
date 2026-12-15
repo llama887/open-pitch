@@ -43,7 +43,7 @@ Return a list or tuple of 12 finite numbers in `[-1, 1]` for the simulator's joi
 - **Sandbox passed** means that three synthetic observation batches produced correctly shaped, finite actions in bounds. It does not certify behavior on every possible observation.
 - **Check failed** means the sandbox rejected this version. Fix the file and submit again. A failure never becomes a game result.
 - **Pending review** means automatic checks are unavailable or their allocation is exhausted. Submitting the same active file with the same track and name returns the original receipt.
-- **Compare** can show simulated previews. A preview executes neither policy. A native match needs operator approval of the exact submission ID and digest, available capacity and a compatible opponent. These trials are unrated.
+- **Compare** can show simulated previews. A preview executes neither policy. A native match needs operator approval of the exact submission ID and digest, available capacity and a compatible opponent. These trials are unrated. Recorded GRF episodes are public on [Replays](https://open-pitch-production.up.railway.app/replays/). They include player and ball positions, possession, game mode and score. Source files and model weights stay private.
 
 ## Isolation and limits
 

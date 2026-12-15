@@ -47,8 +47,9 @@ const spec: [string, string, ReturnType<typeof file>][] = [
   <section class="container-x pt-8" id="replays">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <h2 class="h-display text-3xl">Recorded matches</h2>
-      <p class="text-xs text-subtle">Self-play recordings: each checkpoint plays itself.</p>
+      <a class="text-sm font-bold text-cyan hover:underline" href="/replays/">Watch GRF 11v11 →</a>
     </div>
+    <p class="mb-3 text-sm text-subtle">Each Go2 checkpoint plays against itself.</p>
     <IsaacGallery client:load data={data} />
   </section>
 

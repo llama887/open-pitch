@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from
 import { extname, join, normalize, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { registerGrfReplays, saveGrfReplay } from "./grfReplays";
 import { registerFunctions } from "./functions";
 import { cors } from "hono/cors";
 import { DATA_DIR, db, getComparison, getComparisons, getPolicies, getPolicy, PROJECT_ROOT, seedInitialData, UPLOADS_DIR } from "./db";
@@ -22,6 +23,7 @@ const app = new Hono();
 const DIST_DIR = resolve(PROJECT_ROOT, "dist");
 
 app.use("/api/*", cors());
+registerGrfReplays(app);
 
 const VALID_TRACKS = new Set<TrackId>(["puffer-grf", "quadruped"]);
 
@@ -132,6 +134,9 @@ function serializeComparison(c: ComparisonRow, policyNames?: Map<string, string>
     logs: c.logs,
     error: c.error,
     rated: Boolean(c.rated),
+    replayUrls: c.track === "puffer-grf" && c.status === "completed"
+      ? db.prepare("SELECT replay_url FROM matches WHERE comparison_id = ? AND replay_url IS NOT NULL ORDER BY id")
+          .all(c.id).map(row => row.replay_url) : [],
     createdAt: c.created_at,
     startedAt: c.started_at,
     completedAt: c.completed_at,
@@ -160,6 +165,7 @@ function persistComparisonCompletion(
       weight?: number;
       ticks?: number | null;
       replayUrl?: string | null;
+      replay?: string;
     }>;
   },
 ) {
@@ -191,7 +197,10 @@ function persistComparisonCompletion(
       comp.id,
     );
 
-    if (comp.rated) {
+    // Approved GRF trials are unrated. Their recordings still belong to real
+    // match rows, and the comparison's rated flag keeps them off the ladder.
+    const nativeGrf = comp.track === "puffer-grf" && comp.runner === "modal-grf" && !comp.modal_call_id?.startsWith("sim-");
+    if (comp.rated || nativeGrf) {
       db.prepare("DELETE FROM matches WHERE comparison_id = ?").run(comp.id);
       const insertMatch = db.prepare(`
         INSERT INTO matches (
@@ -221,9 +230,10 @@ function persistComparisonCompletion(
             scoreRed,
             Math.max(1, m.weight ?? 1),
             m.ticks ?? null,
-            m.replayUrl ?? null,
+            comp.track === "quadruped" ? m.replayUrl ?? null : null,
             now,
           );
+          if (nativeGrf && idx < 2) saveGrfReplay(`${comp.id}-m${idx}`, m.replay);
         });
       } else {
         insertMatch.run(
@@ -409,7 +419,8 @@ app.get("/api/tracks", (c) => {
       db.prepare("SELECT COUNT(*) as c FROM policies WHERE track = ? AND status = 'active' AND kind = 'submission'").get(id) as { c: number }
     ).c;
     const comparisons = (db.prepare("SELECT COUNT(*) as c FROM comparisons WHERE track = ?").get(id) as { c: number }).c;
-    const matches = (db.prepare("SELECT COALESCE(SUM(weight), 0) as c FROM matches WHERE track = ?").get(id) as { c: number }).c;
+    const matches = (db.prepare(`SELECT COALESCE(SUM(m.weight), 0) as c FROM matches m
+      LEFT JOIN comparisons c ON c.id = m.comparison_id WHERE m.track = ? AND COALESCE(c.rated, 1) = 1`).get(id) as { c: number }).c;
     return { ...TRACK_META[id], counts: { policies, submissions, comparisons, episodes: matches } };
   });
   return c.json({ tracks });

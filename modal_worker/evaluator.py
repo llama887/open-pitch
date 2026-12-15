@@ -12,6 +12,7 @@ Exposes a FastAPI ASGI control plane:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import hmac
@@ -283,11 +284,18 @@ def play_grf(job: dict[str, Any], files: dict[str, bytes]) -> dict:
 
         half_eps = episodes // (len(conditions) * sides)
 
+        # One episode per condition/side row, at most two in the entire evaluation.
+        recordings = {}
+
         def run_one(atk_spec: str, def_spec: str, scene: str, eps: int, run_seed: int) -> dict[str, Any]:
+            index = len(per_cond_matches)
+            record = index < 2 and job.get("record_replays", True)
+            path = Path(directory) / f"replay-{index}.bin"
             out_path = str(Path(directory) / "match.json")
             cmd = [
                 sys.executable,
                 "/opt/policy_runtime/grf_entry.py",
+                *(["--replay", str(path)] if record else []),
                 "--checkpoint",
                 atk_spec,
                 "--defence",
@@ -310,6 +318,12 @@ def play_grf(job: dict[str, Any], files: dict[str, bytes]) -> dict:
             if (summary["checkpoint"] != atk_spec or summary["defence"] != def_spec
                     or len(data["episodes"]) != eps or summary["episodes"] != eps):
                 raise ValueError("Engine returned inconsistent policy or episode data")
+            if record:
+                try:
+                    if 0 < path.stat().st_size <= 150_000:
+                        recordings[index] = base64.b64encode(path.read_bytes()).decode("ascii")
+                except OSError:
+                    logs_parts.append(f"[{scene}] Recording unavailable")
             return {k: summary[k] for k in ("episodes", "scored", "conceded", "steps")}
 
         for idx, scene in enumerate(conditions):
@@ -364,6 +378,9 @@ def play_grf(job: dict[str, Any], files: dict[str, bytes]) -> dict:
                 )
                 cond_details[f"{scene}:B_attacks"] = s2
                 logs_parts.append(f"[{scene}] B attacks vs A: A={w2}W-{d2}D-{l2}L ({ep2} eps)")
+
+        for index, recording in recordings.items():
+            per_cond_matches[index]["replay"] = recording
 
         overall_score = round((total_w + 0.5 * total_d) / max(1, total_ep), 4)
         result = {

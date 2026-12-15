@@ -23,6 +23,7 @@ export default function Standings() {
       <aside className="card self-start p-6 lg:sticky lg:top-24">
         <h2 className="h-display text-2xl">{name}</h2>
         <p className="my-3 text-sm text-muted leading-relaxed">{description}</p>
+        {track === "puffer-grf" && <a href="/replays/" className="block mb-2 font-bold text-cyan text-sm">Watch 11v11 replays →</a>}
         <a href={url} className="font-bold text-cyan text-sm">{link}</a>
         <hr className="border-line my-5"/>
         <h3 className="font-bold">How scores work</h3>

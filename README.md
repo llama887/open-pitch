@@ -5,11 +5,42 @@ This standalone repository contains the website, API, starter policies, WASI run
 
 Read the [policy function guide](docs/policies.md) for observation layouts, actions, limits and submission status.
 
-The Astro frontend uses React for the leaderboard, submission form, comparisons and Go2 replay player.
+The Astro frontend uses React for the leaderboard, submission form, comparisons and replay players for both tracks.
 The Hono service serves the build and manages the SQLite competition database.
 
 Use Node 24 and run `npm ci`, `npm run build` and `npm start` to try the site locally.
 Run `npm run check:functional` to test the API with an isolated database.
+
+## GRF replays
+
+Open `/replays/` to watch a recorded 11v11 episode or switch to the Go2 viewer.
+The four bundled showcases are fresh, **unrated** two-episode series using the benchmark
+checkpoints. They restore once by ID alongside the December aggregates on new and existing
+volumes. No weights or runtime credentials are needed to play them. To regenerate them,
+run `python -m scripts.grf_showcases PATH_TO_TRUSTED_GRF_DIRECTORY` in the authorized Modal
+workspace with the runtime built. The script verifies the three checkpoint hashes first.
+
+In a native GRF job, the trusted adapter observes the pinned scorer's `EpisodeOutcome`
+at reset and after every step. It records the first episode of each of the first two
+condition/side rows at most. The scorer's trace flag omits score and game mode.
+The recorder uses the same absolute raw views, including the terminal step. It does
+not render, step the engine again or change actions. Run `python -m scripts.check_modal --verify-control`
+to repeat the same job without recording and compare all other result fields.
+
+Each match's optional `replay` is a base64 gzip stream in the existing private worker
+result. A trusted GRF import can include the same top-level field alongside `summary`.
+GRF1 starts with an eight-byte little-endian header (`<4sHBB` magic, frame count,
+10 Hz, attacker on left). Each 100-byte frame (`<47hBBbbBx`) stores 11 left and 11
+right XY pairs, ball XYZ (XY × 10,000, Z × 100), both scores, owner team and player,
+game mode and one padding byte. The viewer freezes the last live positions on a goal
+because GRF resets the terminal ball to the centre spot.
+
+The API validates and re-compresses clips in the match transaction, storing them in
+`grf_replays` in SQLite under `DATA_DIR`. Limits are 1,500 frames and 150,000 compressed
+bytes per recording, 256 clips and 24 MiB of compressed data in total. Invalid or excess
+clips are skipped, preserving existing links and scores. `GET /api/replays/grf` lists
+available clips. `GET /api/replays/grf/{match_id}.bin` uses HTTP gzip encoding, so
+browser fetch returns the decompressed GRF1 bytes. Simulated previews produce no clips.
 
 ## Quadruped data pipeline
 
