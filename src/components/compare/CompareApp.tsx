@@ -1133,9 +1133,9 @@ export default function CompareApp() {
                   accept=".json"
                   aria-label="Evaluation JSON file"
                   onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                  className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
+                  className="min-w-0 max-w-full text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
                 />
-                <input type="password" autoComplete="off" aria-label="Operator key" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="rounded-lg border border-line px-3 text-sm" placeholder="Operator key" />
+                <input type="password" autoComplete="off" aria-label="Operator key" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="min-w-0 max-w-full rounded-lg border border-line px-3 text-sm" placeholder="Operator key" />
                 <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
                   {importing ? "Importing…" : "Import into leaderboard"}
                 </button>
