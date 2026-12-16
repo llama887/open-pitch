@@ -233,15 +233,11 @@ export default function LiveLadderPanel({
         <div className="p-5 text-sm leading-relaxed text-muted">
           {emptyNote || (
             <>
-              No real head-to-head evaluations recorded yet for <strong className="text-fg">{meta.fullName}</strong>.{" "}
+              No policies are listed for <strong className="text-fg">{meta.fullName}</strong> yet.{" "}
               <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
                 Submit a policy
               </a>{" "}
-              or{" "}
-              <a href={`/compare/?track=${track}&tab=queue`} className="font-semibold text-fg underline">
-                import offline eval JSON
-              </a>{" "}
-              to publish the first ratings.
+              to appear here.
             </>
           )}
         </div>

@@ -15,12 +15,12 @@ const spec: [string, string, ReturnType<typeof file>][] = [
   ["Robots", "Unitree Go2 (Isaac Lab asset), 12 joints, 19 links. Two red, two blue.", file("src/robot_soccer/team_env.py")],
   ["Pitch", `${data.field.length} × ${data.field.width} m, walls ${data.field.wallHeight} m high. Goals ${data.field.goalWidth} m wide, ${data.field.goalDepth} m deep.`, file("runtime_project/isaac_go2_low_level_rl/isaac_go2_low_level_rl/tasks/manager_based/soccer/soccer_scene_cfg.py")],
   ["Ball", `Radius ${data.field.ballRadius} m, 0.43 kg.`, file("runtime_project/isaac_go2_low_level_rl/isaac_go2_low_level_rl/tasks/manager_based/soccer/soccer_scene_cfg.py")],
-  ["Rates", "200 Hz physics, 50 Hz env ticks. A policy may decide at a lower rate (it must divide 50) and its action is held.", file("src/robot_soccer/team_train.py")],
+  ["Rates", "200 Hz physics, 50 Hz env ticks.", file("src/robot_soccer/team_train.py")],
   ["Match", "One episode of up to 20 s. The first goal wins it; time-up or the ball going out is a draw. Falls do not end it.", file("src/robot_soccer/team_env.py")],
   ["Goal", "The whole ball crosses the line at |x| = 4.0 m with its centre within 0.49 m of the middle.", file("src/robot_soccer/task_limits.py")],
-  ["Observation", "78 floats per robot: 48 proprioceptive, 22 task features (ball, goal, walls, nearest opponent), 8 for teammate and the other opponent. All in the robot's body frame.", file("src/robot_soccer/observations.py")],
-  ["Action", "12 joint targets per robot. Position control: standing pose + 0.25·a (PD, Kp 25). Velocity control: 6 rad/s per unit.", file("src/robot_soccer/direct_env_cfg.py")],
-  ["Policy", "One shared MLP actor-critic [512, 256, 128] drives all four robots, each on its own observation.", file("src/robot_soccer/team_train.py")],
+  ["Observation", "78 floats per robot: 48 proprioceptive, 22 task features (ball, goal, walls, nearest opponent, clock), 8 for teammate and the other opponent. Positions and velocities are mostly in the robot's frame.", file("src/robot_soccer/observations.py")],
+  ["Action", "12 joint commands per robot. Matches use velocity control at 6 rad/s per unit, and Python functions return values in [−1, 1]. Some recorded checkpoints use position control instead: standing pose + 0.25·a (PD, Kp 25).", file("src/robot_soccer/direct_env_cfg.py")],
+  ["Policy", "Each team's policy controls both of its robots, each on its own observation.", file("src/robot_soccer/team_env.py")],
 ];
 ---
 <Base title="Quadruped Go2 2v2" active="replays" description="Unitree Go2 2v2 soccer in Isaac Sim: recorded matches, the env spec, contact signals for fouls, and the evaluation ladder.">
@@ -39,7 +39,7 @@ const spec: [string, string, ReturnType<typeof file>][] = [
       <h1 class="h-display mt-3 text-5xl sm:text-6xl">Quadruped <span class="accent-mark">Go2 2v2</span></h1>
       <p class="mt-4 max-w-3xl text-lg leading-relaxed text-muted">{meta.summary}</p>
       <p class="mt-3 max-w-3xl text-sm text-subtle">
-        Replays on this page: {published} recorded episodes from {data.recordings.length} self-play checkpoints ({totalEpisodes.toLocaleString("en-US")} recorded episodes in total via <code class="font-mono">record_team.py</code>). The live ladder below is fitted separately from full 5-condition Isaac Sim cross-play evaluations from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>.
+        Replays on this page: {published} recorded episodes from {data.recordings.length} self-play checkpoints ({totalEpisodes.toLocaleString("en-US")} recorded episodes in total). The live ladder below is fitted separately from full 5-condition Isaac Sim cross-play evaluations from the <a class="underline decoration-line-strong underline-offset-2 hover:text-fg" href={QUAD.repo}>Go2 soccer project</a>.
       </p>
     </div>
   </section>
@@ -56,24 +56,9 @@ const spec: [string, string, ReturnType<typeof file>][] = [
   <section class="container-x pt-12" id="ladder">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <h2 class="h-display text-3xl">Ladder</h2>
-      <a href={href("/compare/?track=quadruped")} class="text-sm font-semibold text-muted hover:text-fg">Compare checkpoints or import eval JSON →</a>
+      <a href={href("/compare/?track=quadruped")} class="text-sm font-semibold text-muted hover:text-fg">Compare policies →</a>
     </div>
     <LiveLadderPanel client:load track="quadruped" title="Live standings" />
-    <details class="card mt-4 p-5">
-      <summary class="cursor-pointer text-sm font-semibold text-fg">How offline Isaac Lab evaluations are produced</summary>
-      <div class="mt-4 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[1fr_1.2fr]">
-        <div>
-          <p class="text-sm leading-relaxed text-muted">
-            Ratings are fitted with Bradley–Terry on the Elo scale (95% bootstrap intervals) from head-to-head runs of <code class="font-mono text-xs">eval_team.py</code> or cross-play <code class="font-mono text-xs">xplay_*.json</code> suites. Each episode scores 1 for a goal, ½ for time-up or ball out, and 0 for conceding.
-          </p>
-        </div>
-        <div>
-<pre class="codeblock" tabindex="0"><span class="c"># every ordered pair of checkpoints listed in checkpoints.txt</span>
-<span class="k">bash</span> scripts/isaac/run_league.sh checkpoints.txt evals/
-<span class="c"># upload resulting JSON directly on /compare/ -> Queue &amp; import</span></pre>
-        </div>
-      </div>
-    </details>
   </section>
 
   <section class="container-x pt-12" id="spec">
@@ -96,16 +81,16 @@ const spec: [string, string, ReturnType<typeof file>][] = [
 
   <section class="container-x pt-12" id="fouls">
     <h2 class="h-display text-3xl">Fouls: what the env measures</h2>
-    <p class="mt-3 max-w-3xl text-muted">The brief: no smashing the other team's robot, and no smashing your own head into the ground. The env already measures both. It charges them in the training reward, but it doesn't call fouls yet. These are the signals a foul rule would be built on.</p>
+    <p class="mt-3 max-w-3xl text-muted">Two kinds of contact could become fouls: hitting the other team's robots, and a robot's head or body hitting the ground. The env already measures both, but it doesn't call fouls yet. These are the signals a foul rule would be built on.</p>
     <div class="mt-5 grid gap-4 lg:grid-cols-2">
       <div class="card p-5">
         <div class="flex items-center gap-2"><span class="h-3.5 w-2.5 rounded-[2px] bg-[#ffd23f]" aria-hidden="true"></span><h3 class="font-semibold">Robot–robot contact</h3></div>
-        <p class="mt-2 text-sm leading-relaxed text-muted">Filtered contact sensors on every link report the largest force between each pair of robots. Teammate and opponent contact are kept separate. The optional training charge grows as <code class="font-mono">p·2<sup>t/doubling</sup></code> with contact time, capped at 1 per second. The project's notes found touches longer than 1 s were 13% of touches but 78% of contact time.</p>
+        <p class="mt-2 text-sm leading-relaxed text-muted">Filtered contact sensors on every link report the largest force between each pair of robots. Teammate and opponent contact are kept separate.</p>
         <p class="mt-2 text-xs text-subtle">Proposed foul: continuous opponent contact past a time limit, or a contact force above a damage threshold. The limits are open.</p>
       </div>
       <div class="card p-5">
         <div class="flex items-center gap-2"><span class="h-3.5 w-2.5 rounded-[2px] bg-muted" aria-hidden="true"></span><h3 class="font-semibold">Head or body on the floor</h3></div>
-        <p class="mt-2 text-sm leading-relaxed text-muted">A robot has a non-foot part on the floor when it tilts past 60°, or a link origin drops below its height: base 0.12 m, knee 0.03 m, hip and thigh 0.06 m, upper head 0.06 m, lower head 0.04 m. Training charges 1 per touchdown plus 1 per second down. The replays above show these intervals in the timeline.</p>
+        <p class="mt-2 text-sm leading-relaxed text-muted">A robot has a non-foot part on the floor when it tilts past 60°, or a link origin drops below its height: base 0.12 m, knee 0.03 m, hip and thigh 0.06 m, upper head 0.06 m, lower head 0.04 m. The replays above show these intervals in the timeline.</p>
         <p class="mt-2 text-xs text-subtle">Proposed foul: any touchdown, scored against the team. The env's separate "falls" counter fires on any base force above 1 N, which also catches bumps from the ball.</p>
       </div>
     </div>

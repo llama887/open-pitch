@@ -104,15 +104,6 @@ function ReplayLinks({ series }: { series: ComparisonItem }) {
   ));
 }
 
-function prettyCondition(cond: string): string {
-  return cond
-    .replace(/^adr:difficulty:/, "Difficulty ")
-    .replace(/^adr:full$/, "Full ADR")
-    .replace(/^d([0-9.]+)$/, "Difficulty $1")
-    .replace(/^field$/, "Whole field")
-    .replace(/^def([0-9.]+)$/, "Defence $1");
-}
-
 export default function CompareApp() {
   const [track, setTrack] = useState<CompetitionTrackId>("puffer-grf");
   const [tab, setTab] = useState<TabId>("run");
@@ -136,7 +127,8 @@ export default function CompareApp() {
   const [episodes, setEpisodes] = useState(8);
   const [seed, setSeed] = useState(2026);
   const [swapSides, setSwapSides] = useState(true);
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(["adr:difficulty:0.5", "adr:difficulty:1.0"]);
+  // The track's standard starting setup. Participants don't choose it.
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(["adr:difficulty:0.5"]);
 
   const [launching, setLaunching] = useState(false);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -301,12 +293,6 @@ export default function CompareApp() {
     setBanner(null);
   };
 
-  const toggleCondition = (condId: string) => {
-    setSelectedConditions((prev) =>
-      prev.includes(condId) ? (prev.length > 1 ? prev.filter((c) => c !== condId) : prev) : [...prev, condId],
-    );
-  };
-
   const toggleMulti = (id: string) => {
     setSelectedMulti((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -417,7 +403,7 @@ export default function CompareApp() {
           [
             ["run", "New series"],
             ["diff", "Head-to-head"],
-            ["queue", "Queue & import"],
+            ["queue", "Queue"],
           ] as [TabId, string][]
         ).map(([id, label]) => (
           <button
@@ -553,11 +539,7 @@ export default function CompareApp() {
                   <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
                     Submit a policy
                   </a>{" "}
-                  or{" "}
-                  <button type="button" onClick={() => setTab("queue")} className="font-semibold text-fg underline">
-                    import offline eval JSON
-                  </button>{" "}
-                  to compare policies here.
+                  to compare it here.
                 </p>
               </div>
             ) : (
@@ -616,7 +598,7 @@ export default function CompareApp() {
                       </select>
                     </label>
                     <p className="mt-2 text-xs text-subtle">
-                      Plays {Math.min(12, Math.max(0, policies.length - 1))} pairwise series against all other policies on {trackMeta.label}.
+                      Plays {Math.min(12, Math.max(0, policies.length - 1))} pairwise series against {policies.length > 13 ? "the first 12 other policies" : "every other policy"} on {trackMeta.label}.
                     </p>
                   </div>
                 )}
@@ -709,46 +691,16 @@ export default function CompareApp() {
                 )}
                 {!evalChipGood && (
                   <p className="mt-2 text-xs text-subtle">
-                    Previews simulate scores without running your function or loading weights. Native runs require approved policies and available compute. See{" "}
-                    <button type="button" onClick={() => setTab("queue")} className="underline hover:text-fg">
-                      Queue &amp; import
-                    </button>
-                    .
+                    Previews simulate scores without running your function or loading weights. Native runs require approved policies and available compute.
                   </p>
                 )}
 
-                {/* Advanced options (conditions, custom episodes, seed) */}
+                {/* Advanced options (custom episodes, seed). Every series uses the track's standard starting setup. */}
                 <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
                   <summary className="cursor-pointer text-xs font-semibold text-fg">
-                    Advanced options (scenes, custom episodes, seed)
+                    Advanced options (custom episodes, seed)
                   </summary>
                   <div className="mt-3 flex flex-col gap-3">
-                    {trackMeta.conditions.length > 1 && (
-                      <div>
-                        <span className="text-xs font-semibold text-subtle">Evaluation scenes</span>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {trackMeta.conditions.map((cond) => {
-                            const on = selectedConditions.includes(cond.id);
-                            return (
-                              <button
-                                key={cond.id}
-                                type="button"
-                                title={cond.id}
-                                aria-pressed={on}
-                                onClick={() => toggleCondition(cond.id)}
-                                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                                  on
-                                    ? "border-fg bg-surface-2 text-fg dark:border-accent"
-                                    : "border-line-strong bg-transparent text-muted hover:text-fg"
-                                }`}
-                              >
-                                {cond.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
                     <div className="grid grid-cols-2 gap-3">
                       <label className="flex flex-col gap-1 text-xs">
                         <span className="font-semibold text-fg">Custom episodes</span>
@@ -788,7 +740,7 @@ export default function CompareApp() {
             </div>
             {comparisons.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
-                No series recorded yet on {trackMeta.label}. Start a 1v1 series on the left or import offline eval JSON.
+                No series recorded yet on {trackMeta.label}. Series you run appear here.
               </p>
             ) : (
               <ul className="mt-4 flex max-h-[29rem] flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -948,7 +900,7 @@ export default function CompareApp() {
                       </div>
                     </>
                   ) : (
-                    <p className="mt-2 text-sm text-muted">No direct meetings yet. Click “Run new series” above.</p>
+                    <p className="mt-2 text-sm text-muted">No direct meetings yet. Choose “Set up a series” above.</p>
                   )}
                   {h2h.eloDiff != null && (
                     <p className="mt-2.5 border-t border-line pt-2 font-mono text-[0.72rem] text-subtle">
@@ -972,44 +924,6 @@ export default function CompareApp() {
                 </div>
               </div>
 
-              {h2h.byCondition.length > 0 && (
-                <div className="card min-w-0 overflow-x-auto">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
-                    <h3 className="h-display text-2xl">Breakdown by scene</h3>
-                    <p className="text-xs text-subtle">
-                      <span className="font-semibold text-red">A</span> = {h2h.policyA?.name || policyA} ·{" "}
-                      <span className="font-semibold text-cyan">B</span> = {h2h.policyB?.name || policyB}
-                    </p>
-                  </div>
-                  <table className="table-pitch w-full">
-                    <thead>
-                      <tr>
-                        <th className="!pl-4">Scene</th>
-                        <th className="text-right">Episodes</th>
-                        <th className="text-right" title={h2h.policyA?.name || policyA}>A wins</th>
-                        <th className="text-right">Draws</th>
-                        <th className="text-right" title={h2h.policyB?.name || policyB}>B wins</th>
-                        <th className="text-right !pr-4">A score</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {h2h.byCondition.map((row) => (
-                        <tr key={row.condition}>
-                          <td className="!pl-4 align-middle font-mono text-xs">{prettyCondition(row.condition)}</td>
-                          <td className="align-middle text-right font-mono tabular">{row.games}</td>
-                          <td className="align-middle text-right font-mono tabular text-good">{row.winsA}</td>
-                          <td className="align-middle text-right font-mono tabular text-muted">{row.draws}</td>
-                          <td className="align-middle text-right font-mono tabular text-bad">{row.winsB}</td>
-                          <td className="align-middle text-right font-mono font-semibold tabular !pr-4">
-                            {(row.scoreA * 100).toFixed(1)}%
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
               {h2h.recentMatches.length > 0 && (
                 <div className="card overflow-x-auto">
                   <div className="border-b border-line px-4 py-3">
@@ -1018,8 +932,7 @@ export default function CompareApp() {
                   <table className="table-pitch min-w-[480px] text-xs">
                     <thead>
                       <tr>
-                        <th className="!pl-4">Scene</th>
-                        <th>A side</th>
+                        <th className="!pl-4">A side</th>
                         <th className="text-right">Score (A–B)</th>
                         <th className="text-right">Episodes</th>
                         <th className={`text-right ${hasReplays ? "" : "!pr-4"}`}>Seed</th>
@@ -1029,10 +942,10 @@ export default function CompareApp() {
                     <tbody>
                       {h2h.recentMatches.slice(0, 20).map((m) => (
                         <tr key={m.id}>
-                          <td className="!pl-4 align-middle font-mono">{m.condition ? prettyCondition(m.condition) : "—"}
+                          <td className="!pl-4 align-middle font-mono">
+                            <span className="uppercase">{m.sideA}</span>
                             {!m.rated && <span className="ml-2 chip">Unrated</span>}
                           </td>
-                          <td className="align-middle font-mono uppercase">{m.sideA}</td>
                           <td className="align-middle text-right font-mono font-semibold tabular">
                             {m.goalsA} – {m.goalsB}
                           </td>
@@ -1062,31 +975,9 @@ export default function CompareApp() {
         </div>
       )}
 
-      {/* TAB 3: QUEUE & IMPORT */}
+      {/* TAB 3: QUEUE (operator import below) */}
       {tab === "queue" && (
         <div className="flex min-w-0 flex-col gap-6">
-          <form onSubmit={handleImportJson} className="card p-5">
-            <p className="eyebrow">Cluster / offline sync</p>
-            <h3 className="h-display mt-1 text-2xl">Import offline eval JSON</h3>
-            <p className="mt-1.5 text-sm text-muted">
-              Supports <code className="font-mono text-xs">eval_team.py</code>, Isaac Sim{" "}
-              <code className="font-mono text-xs">xplay_*.json</code> cross-play logs, and GRF{" "}
-              <code className="font-mono text-xs">attack_vs_defence.py</code> JSON outputs. Imported results update the Bradley–Terry Elo ladder immediately.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <input
-                type="file"
-                accept=".json"
-                onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
-              />
-              <input type="password" autoComplete="off" aria-label="Operator key for rated imports" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="rounded-lg border border-line px-3 text-sm" placeholder="Operator key for rated imports" />
-              <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
-                {importing ? "Importing…" : "Import into leaderboard"}
-              </button>
-            </div>
-          </form>
-
           <div className="card overflow-x-auto">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <h3 className="h-display text-2xl">Evaluation queue ({trackMeta.label})</h3>
@@ -1150,6 +1041,28 @@ export default function CompareApp() {
               </tbody>
             </table>
           </div>
+
+          <details className="card p-5">
+            <summary className="cursor-pointer text-sm font-semibold text-fg">Operator import</summary>
+            <form onSubmit={handleImportJson}>
+              <p className="mt-2 text-sm text-muted">
+                Operators publish rated results from offline evaluation JSON here. Importing requires the operator key.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <input
+                  type="file"
+                  accept=".json"
+                  aria-label="Evaluation JSON file"
+                  onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                  className="min-w-0 max-w-full text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
+                />
+                <input type="password" autoComplete="off" aria-label="Operator key" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="min-w-0 max-w-full rounded-lg border border-line px-3 text-sm" placeholder="Operator key" />
+                <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
+                  {importing ? "Importing…" : "Import into leaderboard"}
+                </button>
+              </div>
+            </form>
+          </details>
         </div>
       )}
     </div>

@@ -3,10 +3,6 @@ import { CirclePlay } from "lucide-react";
 import { decodeGrf, type GrfClip, type GrfRecording } from "../../league/grf";
 import GrfPlayer, { clock } from "./GrfPlayer";
 
-function condition(clip: GrfClip) {
-  return (clip.condition || "").split(" (")[0].replace("adr:difficulty:", "Difficulty ");
-}
-
 function Episode({ clip }: { clip: GrfClip }) {
   const [recording, setRecording] = useState<GrfRecording>();
   const [failed, setFailed] = useState(false);
@@ -28,7 +24,6 @@ function Episode({ clip }: { clip: GrfClip }) {
       </div>}
     <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted">
       <span className="chip">{clip.id.startsWith("showcase-") && "Showcase · "}{clip.rated ? "Rated" : "Unrated"}</span>
-      <span className="[overflow-wrap:anywhere]">{condition(clip)}</span>
       {clip.seed != null && <span>Seed {clip.seed}</span>}
       <a className="font-bold text-cyan hover:underline sm:ml-auto"
         href={`/compare/?track=puffer-grf&tab=diff&a=${encodeURIComponent(clip.attackerId)}&b=${encodeURIComponent(clip.defenderId)}`}>
@@ -83,7 +78,7 @@ export default function GrfGallery() {
               <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
                 <strong className="block">{clip.attacker}</strong>
                 <span className="text-muted">vs {clip.defender}</span>
-                <span className="mt-1 block text-xs text-subtle">{condition(clip)}{clip.seed != null && ` · Seed ${clip.seed}`}</span>
+                {clip.seed != null && <span className="mt-1 block text-xs text-subtle">Seed {clip.seed}</span>}
               </span>
               <span className="text-xs text-muted font-mono tabular">{clock(clip.ticks)}</span>
             </a>
@@ -93,7 +88,7 @@ export default function GrfGallery() {
     </div>
     <div className="mt-7 border-t border-line pt-5">
       <h2 className="h-display text-2xl">Google Research Football · 11v11</h2>
-      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Each replay shows the first episode for a starting condition. The first team listed attacks. The clock measures simulated time. Showcase games are separate from the December benchmark and do not affect <a className="font-bold text-cyan hover:underline" href="/leaderboard/#grf">standings</a>.</p>
+      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Each replay shows the first episode for a starting condition. The first team listed attacks. The clock measures simulated time. Showcase games are unrated and do not affect <a className="font-bold text-cyan hover:underline" href="/leaderboard/#grf">standings</a>.</p>
     </div>
   </>;
 }
