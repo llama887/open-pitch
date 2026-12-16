@@ -47,7 +47,6 @@ export const COMPETITION_TRACKS: Record<
     family: string;
     accept: string;
     defaultEpisodes: number;
-    conditions: { id: string; label: string }[];
   }
 > = {
   "puffer-grf": {
@@ -57,11 +56,6 @@ export const COMPETITION_TRACKS: Record<
     family: "PufferFootball",
     accept: ".pt,.pth,.onnx",
     defaultEpisodes: 8,
-    conditions: [
-      { id: "adr:difficulty:0.25", label: "Difficulty 0.25" },
-      { id: "adr:difficulty:0.5", label: "Difficulty 0.50" },
-      { id: "adr:difficulty:1.0", label: "Difficulty 1.00" },
-    ],
   },
   quadruped: {
     id: "quadruped",
@@ -70,12 +64,6 @@ export const COMPETITION_TRACKS: Record<
     family: "Quadruped Soccer",
     accept: ".pt,.pth",
     defaultEpisodes: 8,
-    conditions: [
-      { id: "d0.25", label: "Difficulty 0.25" },
-      { id: "d0.5", label: "Difficulty 0.50" },
-      { id: "d1", label: "Difficulty 1.00" },
-      { id: "field", label: "Whole field" },
-    ],
   },
 };
 

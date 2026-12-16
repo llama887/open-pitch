@@ -104,15 +104,6 @@ function ReplayLinks({ series }: { series: ComparisonItem }) {
   ));
 }
 
-function prettyCondition(cond: string): string {
-  return cond
-    .replace(/^adr:difficulty:/, "Difficulty ")
-    .replace(/^adr:full$/, "Random starts")
-    .replace(/^d([0-9.]+)$/, "Difficulty $1")
-    .replace(/^field$/, "Whole field")
-    .replace(/^def([0-9.]+)$/, "Defence $1");
-}
-
 export default function CompareApp() {
   const [track, setTrack] = useState<CompetitionTrackId>("puffer-grf");
   const [tab, setTab] = useState<TabId>("run");
@@ -136,7 +127,8 @@ export default function CompareApp() {
   const [episodes, setEpisodes] = useState(8);
   const [seed, setSeed] = useState(2026);
   const [swapSides, setSwapSides] = useState(true);
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(["adr:difficulty:0.5", "adr:difficulty:1.0"]);
+  // The track's standard starting setup. Participants don't choose it.
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(["adr:difficulty:0.5"]);
 
   const [launching, setLaunching] = useState(false);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -299,12 +291,6 @@ export default function CompareApp() {
     setEpisodes(meta.defaultEpisodes);
     setSelectedConditions(meta.id === "quadruped" ? ["field"] : ["adr:difficulty:0.5"]);
     setBanner(null);
-  };
-
-  const toggleCondition = (condId: string) => {
-    setSelectedConditions((prev) =>
-      prev.includes(condId) ? (prev.length > 1 ? prev.filter((c) => c !== condId) : prev) : [...prev, condId],
-    );
   };
 
   const toggleMulti = (id: string) => {
@@ -709,37 +695,12 @@ export default function CompareApp() {
                   </p>
                 )}
 
-                {/* Advanced options (conditions, custom episodes, seed) */}
+                {/* Advanced options (custom episodes, seed). Every series uses the track's standard starting setup. */}
                 <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
                   <summary className="cursor-pointer text-xs font-semibold text-fg">
-                    Advanced options (scenes, custom episodes, seed)
+                    Advanced options (custom episodes, seed)
                   </summary>
                   <div className="mt-3 flex flex-col gap-3">
-                    {trackMeta.conditions.length > 1 && (
-                      <div>
-                        <span className="text-xs font-semibold text-subtle">Evaluation scenes</span>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {trackMeta.conditions.map((cond) => {
-                            const on = selectedConditions.includes(cond.id);
-                            return (
-                              <button
-                                key={cond.id}
-                                type="button"
-                                aria-pressed={on}
-                                onClick={() => toggleCondition(cond.id)}
-                                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                                  on
-                                    ? "border-fg bg-surface-2 text-fg dark:border-accent"
-                                    : "border-line-strong bg-transparent text-muted hover:text-fg"
-                                }`}
-                              >
-                                {cond.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
                     <div className="grid grid-cols-2 gap-3">
                       <label className="flex flex-col gap-1 text-xs">
                         <span className="font-semibold text-fg">Custom episodes</span>
@@ -963,44 +924,6 @@ export default function CompareApp() {
                 </div>
               </div>
 
-              {h2h.byCondition.length > 0 && (
-                <div className="card min-w-0 overflow-x-auto">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
-                    <h3 className="h-display text-2xl">Breakdown by scene</h3>
-                    <p className="text-xs text-subtle">
-                      <span className="font-semibold text-red">A</span> = {h2h.policyA?.name || policyA} ·{" "}
-                      <span className="font-semibold text-cyan">B</span> = {h2h.policyB?.name || policyB}
-                    </p>
-                  </div>
-                  <table className="table-pitch w-full">
-                    <thead>
-                      <tr>
-                        <th className="!pl-4">Scene</th>
-                        <th className="text-right">Episodes</th>
-                        <th className="text-right" title={h2h.policyA?.name || policyA}>A wins</th>
-                        <th className="text-right">Draws</th>
-                        <th className="text-right" title={h2h.policyB?.name || policyB}>B wins</th>
-                        <th className="text-right !pr-4">A score</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {h2h.byCondition.map((row) => (
-                        <tr key={row.condition}>
-                          <td className="!pl-4 align-middle font-mono text-xs">{prettyCondition(row.condition)}</td>
-                          <td className="align-middle text-right font-mono tabular">{row.games}</td>
-                          <td className="align-middle text-right font-mono tabular text-good">{row.winsA}</td>
-                          <td className="align-middle text-right font-mono tabular text-muted">{row.draws}</td>
-                          <td className="align-middle text-right font-mono tabular text-bad">{row.winsB}</td>
-                          <td className="align-middle text-right font-mono font-semibold tabular !pr-4">
-                            {(row.scoreA * 100).toFixed(1)}%
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
               {h2h.recentMatches.length > 0 && (
                 <div className="card overflow-x-auto">
                   <div className="border-b border-line px-4 py-3">
@@ -1009,8 +932,7 @@ export default function CompareApp() {
                   <table className="table-pitch min-w-[480px] text-xs">
                     <thead>
                       <tr>
-                        <th className="!pl-4">Scene</th>
-                        <th>A side</th>
+                        <th className="!pl-4">A side</th>
                         <th className="text-right">Score (A–B)</th>
                         <th className="text-right">Episodes</th>
                         <th className={`text-right ${hasReplays ? "" : "!pr-4"}`}>Seed</th>
@@ -1020,10 +942,10 @@ export default function CompareApp() {
                     <tbody>
                       {h2h.recentMatches.slice(0, 20).map((m) => (
                         <tr key={m.id}>
-                          <td className="!pl-4 align-middle font-mono">{m.condition ? prettyCondition(m.condition) : "—"}
+                          <td className="!pl-4 align-middle font-mono">
+                            <span className="uppercase">{m.sideA}</span>
                             {!m.rated && <span className="ml-2 chip">Unrated</span>}
                           </td>
-                          <td className="align-middle font-mono uppercase">{m.sideA}</td>
                           <td className="align-middle text-right font-mono font-semibold tabular">
                             {m.goalsA} – {m.goalsB}
                           </td>
