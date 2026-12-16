@@ -43,7 +43,7 @@ export default function IsaacGallery({ data }: Props) {
           <div className="min-w-0">
             <p className="truncate font-semibold">{recording.label}</p>
             <p className="text-xs text-subtle">
-              Self-play: both teams are this checkpoint · {recording.starts === "adr" ? "ADR curriculum starts" : "whole-field starts"}
+              Self-play: both teams are this checkpoint · {recording.starts === "adr" ? "attack and defence starts" : "whole-field starts"}
               {recording.defenders !== "policy" && ` · defenders ${recording.defenders}`}
             </p>
           </div>

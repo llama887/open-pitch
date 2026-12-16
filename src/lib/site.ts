@@ -45,7 +45,6 @@ export const COMPETITION_TRACKS: Record<
     label: string;
     fullName: string;
     family: string;
-    shortDesc: string;
     accept: string;
     defaultEpisodes: number;
     conditions: { id: string; label: string }[];
@@ -56,14 +55,12 @@ export const COMPETITION_TRACKS: Record<
     label: "GRF 11v11",
     fullName: "Google Research Football 11v11",
     family: "PufferFootball",
-    shortDesc: "Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football), evaluated on Modal.",
     accept: ".pt,.pth,.onnx",
     defaultEpisodes: 8,
     conditions: [
       { id: "adr:difficulty:0.25", label: "Difficulty 0.25" },
       { id: "adr:difficulty:0.5", label: "Difficulty 0.50" },
       { id: "adr:difficulty:1.0", label: "Difficulty 1.00" },
-      { id: "adr:full", label: "Full ADR" },
     ],
   },
   quadruped: {
@@ -71,7 +68,6 @@ export const COMPETITION_TRACKS: Record<
     label: "Go2 2v2",
     fullName: "Quadruped Go2 2v2",
     family: "Quadruped Soccer",
-    shortDesc: "Four simulated Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim / Isaac Lab.",
     accept: ".pt,.pth",
     defaultEpisodes: 8,
     conditions: [

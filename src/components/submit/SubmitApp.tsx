@@ -37,7 +37,7 @@ const TRACK_DETAILS: Record<
 > = {
   "puffer-grf": {
     formats: [
-      { value: "entity", label: "Entity observation", hint: "ADR self-play, including factored direction/button heads" },
+      { value: "entity", label: "Entity observation", hint: "Per-entity features, with classic or factored direction/button heads" },
       { value: "simple115", label: "Simple115 observation", hint: "115-float state vector → 19 actions" },
     ],
     defaultFormat: "entity",
@@ -61,7 +61,7 @@ const TRACK_DETAILS: Record<
       "Unitree Go2 2v2 RSL-RL checkpoint (model_iteration_*.pt)",
       "Safe to load via torch.load(..., weights_only=True)",
       "Shared MLP actor mapping 78-float body-frame obs → 12 joint targets at 50 Hz",
-      "Includes adr_state for ADR evaluation conditions",
+      "Keeps the adr_state entry, which the evaluator uses to set up starting positions",
       "Use velocity control for paired Isaac Lab matches",
     ],
     cliExt: ".pt",

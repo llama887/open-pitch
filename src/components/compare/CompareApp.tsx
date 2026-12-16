@@ -107,7 +107,7 @@ function ReplayLinks({ series }: { series: ComparisonItem }) {
 function prettyCondition(cond: string): string {
   return cond
     .replace(/^adr:difficulty:/, "Difficulty ")
-    .replace(/^adr:full$/, "Full ADR")
+    .replace(/^adr:full$/, "Random starts")
     .replace(/^d([0-9.]+)$/, "Difficulty $1")
     .replace(/^field$/, "Whole field")
     .replace(/^def([0-9.]+)$/, "Defence $1");
@@ -725,7 +725,6 @@ export default function CompareApp() {
                               <button
                                 key={cond.id}
                                 type="button"
-                                title={cond.id}
                                 aria-pressed={on}
                                 onClick={() => toggleCondition(cond.id)}
                                 className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${

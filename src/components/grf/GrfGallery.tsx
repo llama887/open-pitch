@@ -4,7 +4,7 @@ import { decodeGrf, type GrfClip, type GrfRecording } from "../../league/grf";
 import GrfPlayer, { clock } from "./GrfPlayer";
 
 function condition(clip: GrfClip) {
-  return (clip.condition || "").split(" (")[0].replace("adr:difficulty:", "Difficulty ");
+  return (clip.condition || "").split(" (")[0].replace("adr:difficulty:", "Difficulty ").replace("adr:full", "Random starts");
 }
 
 function Episode({ clip }: { clip: GrfClip }) {
