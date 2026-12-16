@@ -254,8 +254,8 @@ export default function IsaacPlayer({ field, recording, episode, compact = false
           <thead>
             <tr>
               <th className="!pl-4">Robot</th>
-              <th className="text-right" title="Ball centre within 0.21 m of a link origin (team_env.py)">Ball touches</th>
-              <th className="text-right" title="Tilted past 60° or a non-foot link below its height threshold (team_env.py _on_floor)">Floor time</th>
+              <th className="text-right" title="Ball centre within 0.21 m of a link origin">Ball touches</th>
+              <th className="text-right" title="Tilted past 60° or a non-foot link below its height threshold">Floor time</th>
               <th className="text-right !pr-4">Touchdowns</th>
             </tr>
           </thead>

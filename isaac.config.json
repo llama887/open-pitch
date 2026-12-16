@@ -92,7 +92,7 @@
       "control": "position",
       "starts": "adr",
       "defenders": "parked",
-      "note": "Defending team holds still (zero action), from record_team.py --defenders parked.",
+      "note": "The defending team holds still (zero action).",
       "pick": {
         "goals": 3,
         "draws": 0

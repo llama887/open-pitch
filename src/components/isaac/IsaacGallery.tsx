@@ -34,7 +34,7 @@ export default function IsaacGallery({ data }: Props) {
     history.replaceState(null, "", u);
   }, [recording, episode]);
 
-  if (!recording || !episode) return <p className="card p-6 text-sm text-muted">No recordings imported yet. Run <code className="font-mono">npm run isaac</code>.</p>;
+  if (!recording || !episode) return <p className="card p-6 text-sm text-muted">No recordings are available yet.</p>;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -70,7 +70,7 @@ export default function IsaacGallery({ data }: Props) {
             </select>
           </label>
           <p className="mt-3 text-xs text-subtle">
-            {recording.episodeCount} episodes in <code className="font-mono">{recording.source}</code>:{" "}
+            {recording.episodeCount} episodes recorded:{" "}
             {Object.entries(recording.outcomes).map(([k, v]) => `${k} ${v}`).join(", ")}. {recording.episodes.length} published here.
           </p>
           <ol className="mt-3 flex flex-col gap-1" aria-label="Episodes">
@@ -92,7 +92,7 @@ export default function IsaacGallery({ data }: Props) {
         </div>
         <div className="card p-4 text-xs leading-relaxed text-muted">
           <p className="eyebrow mb-2">What you're seeing</p>
-          Each robot is drawn from its 19 recorded Go2 link positions and base orientation, written by <code className="font-mono">record_team.py</code> at 50 Hz (shown at 25 Hz). Goals, floor contact and ball touches use the env's own definitions in <code className="font-mono">team_env.py</code>.
+          Each robot is drawn from its 19 recorded Go2 link positions and base orientation, recorded at 50 Hz and shown at 25 Hz. Goals, floor contact and ball touches use the env's own definitions.
         </div>
       </aside>
     </div>

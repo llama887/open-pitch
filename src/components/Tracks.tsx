@@ -2,7 +2,7 @@ import { Goal, Bot } from "lucide-react";
 import { COMPETITION_TRACK_LIST, type CompetitionTrackId } from "../lib/site";
 
 export const tracks = {
-  "puffer-grf": { name:"Google Research Football", short:"GRF", size:"11v11", icon:Goal, hash:"grf", description:"Train a team to take on the built-in AI in the Google Research Football engine." },
+  "puffer-grf": { name:"Google Research Football", short:"GRF", size:"11v11", icon:Goal, hash:"grf", description:"Control an 11-player team against built-in bots and other policies in the Google Research Football engine." },
   quadruped: { name:"Quadruped Go2", short:"Go2", size:"2v2", icon:Bot, hash:"quadruped", description:"Control four-legged robots on a small pitch with full-body physics in Isaac Sim." },
 };
 export function TrackIcon({id}:{id:CompetitionTrackId}) {

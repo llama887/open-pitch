@@ -93,7 +93,7 @@ export default function GrfGallery() {
     </div>
     <div className="mt-7 border-t border-line pt-5">
       <h2 className="h-display text-2xl">Google Research Football · 11v11</h2>
-      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Each replay shows the first episode for a starting condition. The first team listed attacks. The clock measures simulated time. Showcase games are separate from the December benchmark and do not affect <a className="font-bold text-cyan hover:underline" href="/leaderboard/#grf">standings</a>.</p>
+      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Each replay shows the first episode for a starting condition. The first team listed attacks. The clock measures simulated time. Showcase games are unrated and do not affect <a className="font-bold text-cyan hover:underline" href="/leaderboard/#grf">standings</a>.</p>
     </div>
   </>;
 }

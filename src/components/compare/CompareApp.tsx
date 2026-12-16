@@ -417,7 +417,7 @@ export default function CompareApp() {
           [
             ["run", "New series"],
             ["diff", "Head-to-head"],
-            ["queue", "Queue & import"],
+            ["queue", "Queue"],
           ] as [TabId, string][]
         ).map(([id, label]) => (
           <button
@@ -553,11 +553,7 @@ export default function CompareApp() {
                   <a href={`/submit/?track=${track}`} className="font-semibold text-fg underline">
                     Submit a policy
                   </a>{" "}
-                  or{" "}
-                  <button type="button" onClick={() => setTab("queue")} className="font-semibold text-fg underline">
-                    import offline eval JSON
-                  </button>{" "}
-                  to compare policies here.
+                  to compare it here.
                 </p>
               </div>
             ) : (
@@ -616,7 +612,7 @@ export default function CompareApp() {
                       </select>
                     </label>
                     <p className="mt-2 text-xs text-subtle">
-                      Plays {Math.min(12, Math.max(0, policies.length - 1))} pairwise series against all other policies on {trackMeta.label}.
+                      Plays {Math.min(12, Math.max(0, policies.length - 1))} pairwise series against {policies.length > 13 ? "the first 12 other policies" : "every other policy"} on {trackMeta.label}.
                     </p>
                   </div>
                 )}
@@ -709,11 +705,7 @@ export default function CompareApp() {
                 )}
                 {!evalChipGood && (
                   <p className="mt-2 text-xs text-subtle">
-                    Previews simulate scores without running your function or loading weights. Native runs require approved policies and available compute. See{" "}
-                    <button type="button" onClick={() => setTab("queue")} className="underline hover:text-fg">
-                      Queue &amp; import
-                    </button>
-                    .
+                    Previews simulate scores without running your function or loading weights. Native runs require approved policies and available compute.
                   </p>
                 )}
 
@@ -788,7 +780,7 @@ export default function CompareApp() {
             </div>
             {comparisons.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
-                No series recorded yet on {trackMeta.label}. Start a 1v1 series on the left or import offline eval JSON.
+                No series recorded yet on {trackMeta.label}. Series you run appear here.
               </p>
             ) : (
               <ul className="mt-4 flex max-h-[29rem] flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -948,7 +940,7 @@ export default function CompareApp() {
                       </div>
                     </>
                   ) : (
-                    <p className="mt-2 text-sm text-muted">No direct meetings yet. Click “Run new series” above.</p>
+                    <p className="mt-2 text-sm text-muted">No direct meetings yet. Choose “Set up a series” above.</p>
                   )}
                   {h2h.eloDiff != null && (
                     <p className="mt-2.5 border-t border-line pt-2 font-mono text-[0.72rem] text-subtle">
@@ -1062,31 +1054,9 @@ export default function CompareApp() {
         </div>
       )}
 
-      {/* TAB 3: QUEUE & IMPORT */}
+      {/* TAB 3: QUEUE (operator import below) */}
       {tab === "queue" && (
         <div className="flex min-w-0 flex-col gap-6">
-          <form onSubmit={handleImportJson} className="card p-5">
-            <p className="eyebrow">Cluster / offline sync</p>
-            <h3 className="h-display mt-1 text-2xl">Import offline eval JSON</h3>
-            <p className="mt-1.5 text-sm text-muted">
-              Supports <code className="font-mono text-xs">eval_team.py</code>, Isaac Sim{" "}
-              <code className="font-mono text-xs">xplay_*.json</code> cross-play logs, and GRF{" "}
-              <code className="font-mono text-xs">attack_vs_defence.py</code> JSON outputs. Imported results update the Bradley–Terry Elo ladder immediately.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <input
-                type="file"
-                accept=".json"
-                onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
-              />
-              <input type="password" autoComplete="off" aria-label="Operator key for rated imports" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="rounded-lg border border-line px-3 text-sm" placeholder="Operator key for rated imports" />
-              <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
-                {importing ? "Importing…" : "Import into leaderboard"}
-              </button>
-            </div>
-          </form>
-
           <div className="card overflow-x-auto">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <h3 className="h-display text-2xl">Evaluation queue ({trackMeta.label})</h3>
@@ -1150,6 +1120,28 @@ export default function CompareApp() {
               </tbody>
             </table>
           </div>
+
+          <details className="card p-5">
+            <summary className="cursor-pointer text-sm font-semibold text-fg">Operator import</summary>
+            <form onSubmit={handleImportJson}>
+              <p className="mt-2 text-sm text-muted">
+                Operators publish rated results from offline evaluation JSON here. Importing requires the operator key.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <input
+                  type="file"
+                  accept=".json"
+                  aria-label="Evaluation JSON file"
+                  onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                  className="text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-fg"
+                />
+                <input type="password" autoComplete="off" aria-label="Operator key" value={operatorKey} onChange={e=>setOperatorKey(e.target.value)} className="rounded-lg border border-line px-3 text-sm" placeholder="Operator key" />
+                <button type="submit" disabled={!importFile || importing} className="btn btn-primary h-9 text-xs disabled:opacity-50">
+                  {importing ? "Importing…" : "Import into leaderboard"}
+                </button>
+              </div>
+            </form>
+          </details>
         </div>
       )}
     </div>

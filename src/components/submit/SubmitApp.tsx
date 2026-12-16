@@ -47,7 +47,6 @@ const TRACK_DETAILS: Record<
       "PyTorch checkpoint (.pt / .pth) loadable with load_frozen_policy",
       "Entity or simple115 observation → 19-action or factored direction/button head",
       "Recurrent state resets cleanly on episode start",
-      "Evaluated on Modal against built-in bots & submitted policies",
     ],
     cliExt: ".pt",
   },
@@ -325,17 +324,17 @@ export default function SubmitApp() {
                   type="url"
                   value={externalUrl}
                   onChange={(e) => setExternalUrl(e.target.value)}
-                  placeholder="https://huggingface.co/.../resolve/main/model_iteration_56000.pt"
+                  placeholder={`https://huggingface.co/.../resolve/main/checkpoint${detail.cliExt}`}
                   className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2.5 font-mono text-sm text-fg placeholder:text-muted/70"
                 />
                 <p className="mt-1.5 text-xs text-subtle">
-                  Public download link (Hugging Face, GitHub Release, or S3).
+                  Public download link (Hugging Face, GitHub Release, or S3). Native matches need an uploaded file.
                 </p>
               </div>
             )}
           </div>
 
-            <p className="mt-4 text-sm text-muted">Uploads leave ratings unchanged. Native runs require approved weights. Previews use simulated scores.</p>
+            <p className="mt-4 text-sm text-muted">The name and metadata are public, except your email. Checkpoint files stay private. Uploads leave ratings unchanged. Native runs require approved weights. Previews use simulated scores.</p>
 
           {/* Optional metadata tucked cleanly out of the way */}
           <details className="mt-4 rounded-xl border border-line bg-bg-sunk/60 px-4 py-3">
@@ -471,19 +470,6 @@ export default function SubmitApp() {
               </li>
             ))}
           </ul>
-          <p className="mt-4 border-t border-line pt-3 font-mono text-xs text-subtle">{trackMeta.engineNote}</p>
-        </div>
-
-        <div className="card p-5 text-sm">
-          <p className="eyebrow">Need offline sync?</p>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            Already ran <code className="font-mono">eval_team.py</code>, <code className="font-mono">xplay</code>, or{" "}
-            <code className="font-mono">attack_vs_defence.py</code> on a GPU cluster? Import the JSON on the{" "}
-            <a href={`/compare/?track=${track}&tab=queue`} className="font-semibold text-fg underline">
-              Queue &amp; import tab
-            </a>
-            .
-          </p>
         </div>
       </aside>
     </div>

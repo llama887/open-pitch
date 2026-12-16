@@ -3205,7 +3205,7 @@
    "iteration": null,
    "starts": "adr",
    "defenders": "parked",
-   "note": "Defending team holds still (zero action), from record_team.py --defenders parked.",
+   "note": "The defending team holds still (zero action).",
    "selfPlay": true,
    "bodyNames": [
     "base",

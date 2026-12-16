@@ -46,7 +46,6 @@ export const COMPETITION_TRACKS: Record<
     fullName: string;
     family: string;
     shortDesc: string;
-    engineNote: string;
     accept: string;
     defaultEpisodes: number;
     conditions: { id: string; label: string }[];
@@ -58,7 +57,6 @@ export const COMPETITION_TRACKS: Record<
     fullName: "Google Research Football 11v11",
     family: "PufferFootball",
     shortDesc: "Vectorized 11v11 Google Research Football with ADR scenes (llama887/puffer-football), evaluated on Modal.",
-    engineNote: "Entity or Simple115 · classic or factored action heads",
     accept: ".pt,.pth,.onnx",
     defaultEpisodes: 8,
     conditions: [
@@ -74,7 +72,6 @@ export const COMPETITION_TRACKS: Record<
     fullName: "Quadruped Go2 2v2",
     family: "Quadruped Soccer",
     shortDesc: "Four simulated Unitree Go2 quadrupeds on an 8 × 5 m walled pitch in Isaac Sim / Isaac Lab.",
-    engineNote: "78-float body-frame obs → 12 joint targets at 50 Hz",
     accept: ".pt,.pth",
     defaultEpisodes: 8,
     conditions: [
