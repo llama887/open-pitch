@@ -61,7 +61,7 @@ const reel: [string, string][] = quad.recordings
     <h2 class="h-display text-4xl">Enter the competition</h2>
     <div class="mt-6 grid gap-6 md:grid-cols-3">
       {[
-        ["01","Pick a track","Study the rules and observation space, then train your agent.","Training guides","/submit/#packaging-guide"],
+        ["01","Pick a track","Learn the observations and actions for your track, then write your policy.","Policy guide","https://github.com/llama887/open-pitch/blob/main/docs/policies.md"],
         ["02","Submit your policy","Write a Python function or upload a trained checkpoint.","Submit a policy","/submit/"],
         ["03","Play a series","Compare approved policies across starting positions.","Compare policies","/compare/"]
       ].map(([n,title,description,cta,url])=><div class="border-l-4 border-accent pl-5 flex flex-col"><h3 class="h-display text-xl"><span class="mr-2 text-cyan">{n}</span>{title}</h3><p class="my-3 flex-1 text-muted">{description}</p><a class="font-bold hover:underline" href={url}>{cta} →</a></div>)}
