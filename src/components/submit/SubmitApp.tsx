@@ -106,10 +106,6 @@ export default function SubmitApp() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent("openpitch:track", { detail: track }));
-  }, [track]);
-
   const handleTrackChange = (next: CompetitionTrackId) => {
     setTrack(next);
     setResult(null);
